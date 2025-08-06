@@ -51,6 +51,29 @@ def load_config(config_file: str) -> Config:
     with open(config_file) as f:
         data = json.load(f)
 
+    # SESSION-Unterstützung: falls vorhanden, generiere selection.json
+    session = data.get("SESSION")
+    if session:
+        selection = {
+            "bold": {
+                "datatype": "func",
+                "suffix": "bold",
+                "ses": session
+            }
+        }
+        # Optional: weitere Einschränkungen (z.B. run) aus config übernehmen
+        # Beispiel: falls RUNS in config vorhanden
+        runs = data.get("RUNS")
+        if runs:
+            selection["bold"]["run"] = runs
+        # Schreibe selection.json ins Arbeitsverzeichnis
+        try:
+            with open("selection.json", "w") as sel_f:
+                json.dump(selection, sel_f, indent=2)
+            print(f"✅ selection.json für Session {session} generiert.")
+        except Exception as e:
+            print(f"⚠️  Konnte selection.json nicht schreiben: {e}")
+
     # Derive paths
     wd = Path(data["WD"])
     bids_dir = Path(data["BIDS_DIR"])
@@ -970,22 +993,13 @@ def main():
 
             if config.STATS:
                 print(f">>> Running stats for subject: {subject_label}, task: {task}")
-<<<<<<< HEAD
-                container_model_path = get_container_model_path(model_file_path, config.DERIVATIVES_DIR)
-                stats_args = [
-                    "/raw", "/derivatives", "subject", "stats",
-                    "--preproc_dir", "/derivatives/bidspm-preproc",
-                    "--model_file", container_model_path,
-=======
-                # First build container command to get the correct model file path
-                temp_args = []  # We'll replace this
+                # First build container command to get den korrekten model file path
+                temp_args = []
                 cmd, model_container_path = build_container_command(container_config, config, temp_args, model_file_path)
-                
                 stats_args = [
                     "/raw", "/derivatives", "subject", "stats",
                     "--preproc_dir", "/derivatives/bidspm-preproc",
                     "--model_file", model_container_path,
->>>>>>> 3bd4711591444693e72ab2098c3b6f6f57d5035d
                     "--participant_label", subject_label,
                     "--task", task,
                     "--space", config.SPACE,
@@ -1002,22 +1016,13 @@ def main():
 
         if config.DATASET:
             print(f">>> Running stats on dataset: task: {task}")
-<<<<<<< HEAD
-            container_model_path = get_container_model_path(model_file_path, config.DERIVATIVES_DIR)
-            dataset_args = [
-                "/raw", "/derivatives", "dataset", "stats",
-                "--preproc_dir", "/derivatives/bidspm-preproc",
-                "--model_file", container_model_path,
-=======
-            # First build container command to get the correct model file path
-            temp_args = []  # We'll replace this
+            # First build container command to get den korrekten model file path
+            temp_args = []
             cmd, model_container_path = build_container_command(container_config, config, temp_args, model_file_path)
-            
             dataset_args = [
                 "/raw", "/derivatives", "dataset", "stats",
                 "--preproc_dir", "/derivatives/bidspm-preproc",
                 "--model_file", model_container_path,
->>>>>>> 3bd4711591444693e72ab2098c3b6f6f57d5035d
                 "--task", task,
                 "--space", config.SPACE,
                 "--fwhm", str(config.FWHM),
