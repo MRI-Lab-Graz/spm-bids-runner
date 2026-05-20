@@ -264,7 +264,10 @@
   const PENDING_TRANSFORMER_KEY = 'bidspm.pendingTransformerModel';
   let model = null;
   window.modelEditorDraft = null;
-  let modelEditorBidsTasks = [];
+  let modelEditorBidsTasks = Array.isArray(window.modelEditorBidsTasks)
+    ? window.modelEditorBidsTasks
+    : [];
+  window.modelEditorBidsTasks = modelEditorBidsTasks;
   window.modelEditorInterestRegressors = Array.isArray(window.modelEditorInterestRegressors)
     ? window.modelEditorInterestRegressors
     : [];
@@ -280,7 +283,10 @@
   window.modelEditorGroupByOptions = (Array.isArray(window.modelEditorGroupByOptions) && window.modelEditorGroupByOptions.length)
     ? window.modelEditorGroupByOptions
     : ['subject'];
-  let modelEditorInputEntityValues = {};
+  let modelEditorInputEntityValues = (window.modelEditorInputEntityValues && typeof window.modelEditorInputEntityValues === 'object')
+    ? window.modelEditorInputEntityValues
+    : {};
+  window.modelEditorInputEntityValues = modelEditorInputEntityValues;
   let attemptedBidsDirAutofill = false;
   let attemptedFmriprepDirAutofill = false;
   window.showModelTechnicalPaths = Boolean(window.showModelTechnicalPaths);
@@ -564,6 +570,9 @@
         session: [],
         subject: []
       };
+      modelEditorBidsTasks = [];
+      window.modelEditorInputEntityValues = modelEditorInputEntityValues;
+      window.modelEditorBidsTasks = modelEditorBidsTasks;
       return;
     }
 
@@ -587,6 +596,9 @@
         session: normalizedValues.session,
         subject: normalizedValues.subject
       };
+      modelEditorBidsTasks = [...normalizedValues.task];
+      window.modelEditorInputEntityValues = modelEditorInputEntityValues;
+      window.modelEditorBidsTasks = modelEditorBidsTasks;
     } catch (e) {
       modelEditorInputEntityValues = {
         ...modelEditorInputEntityValues,
@@ -595,6 +607,9 @@
         session: [],
         subject: []
       };
+      modelEditorBidsTasks = [];
+      window.modelEditorInputEntityValues = modelEditorInputEntityValues;
+      window.modelEditorBidsTasks = modelEditorBidsTasks;
     }
   }
 
@@ -608,6 +623,7 @@
         ...modelEditorInputEntityValues,
         space: []
       };
+      window.modelEditorInputEntityValues = modelEditorInputEntityValues;
       if (showStatusMessage) {
         setStatus('Set fMRIPrep folder to load available spaces.', 'warning');
       }
@@ -626,6 +642,7 @@
         ...modelEditorInputEntityValues,
         space: Array.isArray(spaces) ? spaces : []
       };
+      window.modelEditorInputEntityValues = modelEditorInputEntityValues;
       if (showStatusMessage) {
         setStatus(`Loaded ${modelEditorInputEntityValues.space.length} spaces from fMRIPrep.`, 'success');
       }
@@ -634,6 +651,7 @@
         ...modelEditorInputEntityValues,
         space: []
       };
+      window.modelEditorInputEntityValues = modelEditorInputEntityValues;
       if (showStatusMessage) {
         setStatus('Could not read fMRIPrep spaces: ' + e.message, 'warning');
       }
@@ -2601,9 +2619,15 @@
     title.textContent = 'Input.task (required)';
     wrap.appendChild(title);
 
+    const sharedInputEntityValues = (window.modelEditorInputEntityValues && typeof window.modelEditorInputEntityValues === 'object')
+      ? window.modelEditorInputEntityValues
+      : {};
+    const sharedBidsTasks = Array.isArray(window.modelEditorBidsTasks)
+      ? window.modelEditorBidsTasks
+      : [];
     const datasetTasks = Array.from(new Set([
-      ...normalizeEditorStringArray(modelEditorInputEntityValues?.task),
-      ...normalizeEditorStringArray(modelEditorBidsTasks)
+      ...normalizeEditorStringArray(sharedInputEntityValues.task),
+      ...normalizeEditorStringArray(sharedBidsTasks)
     ]));
     const currentTasks = normalizeEditorStringArray(modelEditorDraft.Input.task);
     const allTasks = Array.from(new Set([...datasetTasks, ...currentTasks]));
