@@ -55,7 +55,7 @@
         document.querySelectorAll('[data-stage]').forEach(el => el.classList.toggle('stage-hidden', el.dataset.stage !== cur));
         document.querySelectorAll('[data-stage-btn]').forEach(btn => {
             const name = btn.dataset.stageBtn;
-            const done = index(name) < curIdx && !blocker(name);
+            const done = name !== cur && name !== 'run' && !blocker(name);
             btn.classList.toggle('current', name === cur);
             btn.classList.toggle('done', done);
             btn.classList.toggle('upcoming', name !== cur && !done);
