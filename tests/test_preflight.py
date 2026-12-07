@@ -409,6 +409,9 @@ def test_auto_error_says_which_mode_was_detected(tmp_path, fake_exe):
     ({"PRISM": None}, None, "prism"),
     ({"TaskDefinitions": {}}, {"BIDSVersion": "1.9.0"}, "legacy_prism"),
     ({"TaskDefinitions": {}}, {"BIDSVersion": ""}, "not_prism"),
+    ({"TaskDefinitions": {}}, {"BIDSVersion": "  "}, "not_prism"),
+    ({"TaskDefinitions": {}}, {"BIDSVersion": 1.9}, "not_prism"),
+    ({"TaskDefinitions": {}}, {"BIDSVersion": ["1.9.0"]}, "not_prism"),
     ({"TaskDefinitions": {}}, None, "not_prism"),
     ({"TaskDefinitions": {}}, ["BIDSVersion"], "not_prism"),
     ({"Name": "x"}, {"BIDSVersion": "1.9.0"}, "not_prism"),
@@ -457,6 +460,13 @@ def test_fmriprep_progress(tmp_path, done_subs, expected):
     for s in done_subs:
         _preproc(fmriprep, s, "MNI152NLin2009cAsym")
     assert fmriprep_progress(bids, fmriprep, "MNI152NLin2009cAsym") == (["01", "02"], expected)
+
+
+def test_fmriprep_progress_space_is_not_a_pattern(tmp_path):
+    (tmp_path / "bids" / "sub-01").mkdir(parents=True)
+    _preproc(tmp_path / "fmriprep", "01", "MNI152NLin2009cAsym")
+    assert fmriprep_progress(tmp_path / "bids", tmp_path / "fmriprep", "MNI*") == (["01"], [])
+    assert fmriprep_progress(tmp_path / "bids", tmp_path / "fmriprep", "MNI[0-9]*") == (["01"], [])
 
 
 def test_fmriprep_progress_missing_fmriprep_folder(tmp_path):

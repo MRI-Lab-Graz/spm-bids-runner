@@ -654,27 +654,6 @@
    ]
   }
  ],
- "unknown_threshold_then_missing_column": [
-  {
-   "Name": "Threshold",
-   "Input": [
-    "response_time"
-   ],
-   "Output": [
-    "rt_t"
-   ]
-  },
-  {
-   "Name": "Filter",
-   "Input": [
-    "trial_type"
-   ],
-   "Query": "made_by_nobody==1",
-   "Output": [
-    "tt_m"
-   ]
-  }
- ],
  "error_inf_upper": [
   {
    "Name": "Filter",
@@ -759,7 +738,7 @@
    "Input": [
     "trial_type"
    ],
-   "Query": "trial_type==(?i)GRÜN",
+   "Query": "trial_type==(?i)GR\u00dcN",
    "Output": [
     "tt_i"
    ]
@@ -790,6 +769,194 @@
  "error_sum_without_columns": [
   {
    "Name": "Sum"
+  }
+ ],
+ "threshold_then_missing_column": [
+  {
+   "Name": "Threshold",
+   "Input": [
+    "response_time"
+   ],
+   "Output": [
+    "rt_t"
+   ]
+  },
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "made_by_nobody==1",
+   "Output": [
+    "tt_m"
+   ]
+  }
+ ],
+ "threshold_above": [
+  {
+   "Name": "Threshold",
+   "Input": [
+    "response_time"
+   ],
+   "Threshold": 0.3,
+   "Output": [
+    "rt_a"
+   ]
+  }
+ ],
+ "threshold_below": [
+  {
+   "Name": "Threshold",
+   "Input": [
+    "response_time"
+   ],
+   "Threshold": 0.3,
+   "Above": false,
+   "Output": [
+    "rt_b"
+   ]
+  }
+ ],
+ "threshold_in_place": [
+  {
+   "Name": "Threshold",
+   "Input": [
+    "response_time"
+   ],
+   "Threshold": 0.3
+  }
+ ],
+ "threshold_default_cutoff": [
+  {
+   "Name": "Threshold",
+   "Input": [
+    "response_time"
+   ],
+   "Output": [
+    "rt_d"
+   ]
+  }
+ ],
+ "threshold_binarize": [
+  {
+   "Name": "Threshold",
+   "Input": [
+    "response_time"
+   ],
+   "Threshold": 0.3,
+   "Binarize": true,
+   "Output": [
+    "rt_bin"
+   ]
+  }
+ ],
+ "threshold_unsigned": [
+  {
+   "Name": "Threshold",
+   "Input": [
+    "response_time"
+   ],
+   "Threshold": 0.3,
+   "Signed": false,
+   "Output": [
+    "rt_u"
+   ]
+  }
+ ],
+ "threshold_min_then_max": [
+  {
+   "Name": "Threshold",
+   "Input": [
+    "response_time"
+   ],
+   "Threshold": 0.2,
+   "Output": [
+    "rt_tmp"
+   ]
+  },
+  {
+   "Name": "Threshold",
+   "Input": [
+    "rt_tmp"
+   ],
+   "Threshold": 0.4,
+   "Above": false,
+   "Output": [
+    "rt_win"
+   ]
+  }
+ ],
+ "threshold_then_filter_on_it": [
+  {
+   "Name": "Threshold",
+   "Input": [
+    "response_time"
+   ],
+   "Threshold": 0.2,
+   "Output": [
+    "rt_t"
+   ]
+  },
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "rt_t>0",
+   "Output": [
+    "tt_fast"
+   ]
+  }
+ ],
+ "threshold_missing_input": [
+  {
+   "Name": "Threshold",
+   "Input": [
+    "nope"
+   ],
+   "Threshold": 0.3,
+   "Output": [
+    "rt_n"
+   ]
+  }
+ ],
+ "threshold_two_inputs": [
+  {
+   "Name": "Threshold",
+   "Input": [
+    "response_time",
+    "onset"
+   ],
+   "Threshold": 5,
+   "Output": [
+    "rt_x",
+    "on_x"
+   ]
+  }
+ ],
+ "error_threshold_fewer_outputs": [
+  {
+   "Name": "Threshold",
+   "Input": [
+    "response_time",
+    "onset"
+   ],
+   "Threshold": 5,
+   "Output": [
+    "rt_x"
+   ]
+  }
+ ],
+ "threshold_on_text": [
+  {
+   "Name": "Threshold",
+   "Input": [
+    "trial_type"
+   ],
+   "Threshold": 0.3,
+   "Output": [
+    "tt_t"
+   ]
   }
  ]
 }

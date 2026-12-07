@@ -424,8 +424,32 @@ def _select(d, step, inputs, outputs):
             d.drop(col)
 
 
+def _threshold(d, step, inputs, outputs):
+    """bidspm keeps values strictly above (or below) the cut-off and sets all others to 0; it drops no trial."""
+    cut, above, signed, binarize = (step.get(k, v) for k, v in
+                                    (("Threshold", 0), ("Above", True), ("Signed", True), ("Binarize", False)))
+    if not _is_number(cut) or any(type(v) is not bool for v in (above, signed, binarize)):
+        raise _Unknown("Threshold with a Threshold that is not a number or an option that is not true/false")
+    outputs = outputs or inputs
+    for i, col in enumerate(inputs):
+        if col not in d.cols:
+            continue
+        if i >= len(outputs):
+            raise _Fails("fewer Output than Input names")
+        if d.kinds[col] == "bool":
+            raise _Unknown("Threshold of a true/false column")
+        if d.kinds[col] != "num":
+            raise _Fails(f"bidspm cannot threshold the text column {col}")
+        new = []
+        for v in d.cols[col]:
+            x = None if v is None else abs(v) if not signed else v  # n/a is NaN: it compares false
+            keep = x is not None and (x > cut if above else x < cut)
+            new.append(float(binarize) if keep and binarize else float(v) if keep else 0.0)
+        d.set(outputs[i], new, "num")
+
+
 _HANDLERS = {"filter": _filter, "replace": _replace, "concatenate": _concatenate, "factor": _factor,
-             "copy": _copy, "delete": _delete, "select": _select}
+             "copy": _copy, "delete": _delete, "select": _select, "threshold": _threshold}
 
 
 def _num2str(values):
