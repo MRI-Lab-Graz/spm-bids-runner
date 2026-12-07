@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 
 from lib import core
-from lib.preflight import check_validator, run_preflight, run_preflight_from_config, _model_needs, _verdict, _as_list
+from lib.preflight import check_validator, fmriprep_progress, prism_status, run_preflight, run_preflight_from_config, _model_needs, _verdict, _as_list
 from tests.preflight_support import make_trees, write_model
 
 
@@ -353,24 +353,36 @@ def test_validator_error_blocks_the_whole_preflight(tmp_path, fake_exe):
     assert result["verdict"] == "blocked" and "validator" in ids(result, "error")
 
 
+PRISM_PROJECT = json.dumps({"PRISM": {"Version": "0.1"}})
+
+
 def _auto_cmd(tmp_path, project_json, mode="auto"):
     calls = []
     if project_json:
-        (tmp_path / "project.json").write_text("{}")
+        (tmp_path / "project.json").write_text(project_json)
     check_validator(tmp_path, mode, run=fake_run(json.dumps({"issues": []}), 0, calls))
     return calls[0]
 
 
-def test_auto_with_project_json_uses_prism(tmp_path, fake_exe):
-    assert "--no-prism" not in _auto_cmd(tmp_path, True)
+def test_auto_with_prism_marker_uses_prism(tmp_path, fake_exe):
+    assert "--no-prism" not in _auto_cmd(tmp_path, PRISM_PROJECT)
+
+
+def test_auto_with_bare_project_json_uses_plain_bids(tmp_path, fake_exe):
+    assert "--no-prism" in _auto_cmd(tmp_path, "{}")
+
+
+def test_auto_with_legacy_prism_uses_prism(tmp_path, fake_exe):
+    (tmp_path / "dataset_description.json").write_text(json.dumps({"BIDSVersion": "1.9.0"}))
+    assert "--no-prism" not in _auto_cmd(tmp_path, json.dumps({"TaskDefinitions": {}}))
 
 
 def test_auto_without_project_json_uses_plain_bids(tmp_path, fake_exe):
-    assert "--no-prism" in _auto_cmd(tmp_path, False)
+    assert "--no-prism" in _auto_cmd(tmp_path, None)
 
 
 def test_explicit_prism_without_project_json_still_prism(tmp_path, fake_exe):
-    assert "--no-prism" not in _auto_cmd(tmp_path, False, "prism")
+    assert "--no-prism" not in _auto_cmd(tmp_path, None, "prism")
 
 
 def test_default_mode_is_auto(tmp_path, fake_exe):
@@ -381,11 +393,75 @@ def test_default_mode_is_auto(tmp_path, fake_exe):
 
 def test_auto_error_says_which_mode_was_detected(tmp_path, fake_exe):
     out = check_validator(tmp_path, "auto", run=fake_run(json.dumps(REPORT)))
-    assert "auto-detected as plain BIDS (project.json not found)." in out[0]["fix"]
+    assert "auto-detected as plain BIDS (no project.json with a PRISM marker)." in out[0]["fix"]
     assert "choose 'plain BIDS'" not in out[0]["fix"]
-    (tmp_path / "project.json").write_text("{}")
+    (tmp_path / "project.json").write_text(PRISM_PROJECT)
     out = check_validator(tmp_path, "auto", run=fake_run(json.dumps(REPORT)))
-    assert "auto-detected as PRISM (project.json found)." in out[0]["fix"] and "plain BIDS" in out[0]["fix"]
+    assert "auto-detected as PRISM (project.json has a PRISM marker)." in out[0]["fix"] and "plain BIDS" in out[0]["fix"]
+    (tmp_path / "project.json").write_text(json.dumps({"TaskDefinitions": {}}))
+    (tmp_path / "dataset_description.json").write_text(json.dumps({"BIDSVersion": "1.9.0"}))
+    out = check_validator(tmp_path, "auto", run=fake_run(json.dumps(REPORT)))
+    assert "auto-detected as PRISM (legacy, no PRISM marker" in out[0]["fix"]
+
+
+@pytest.mark.parametrize("project, description, expected", [
+    ({"PRISM": {"Version": "0.0.1"}}, None, "prism"),
+    ({"PRISM": None}, None, "prism"),
+    ({"TaskDefinitions": {}}, {"BIDSVersion": "1.9.0"}, "legacy_prism"),
+    ({"TaskDefinitions": {}}, {"BIDSVersion": ""}, "not_prism"),
+    ({"TaskDefinitions": {}}, None, "not_prism"),
+    ({"TaskDefinitions": {}}, ["BIDSVersion"], "not_prism"),
+    ({"Name": "x"}, {"BIDSVersion": "1.9.0"}, "not_prism"),
+    (None, {"BIDSVersion": "1.9.0"}, "not_prism"),
+    (["PRISM"], None, "not_prism"),
+    ("{not json", None, "not_prism"),
+    ("[" * 100000, None, "not_prism"),
+])
+def test_prism_status(tmp_path, project, description, expected):
+    for name, data in (("project.json", project), ("dataset_description.json", description)):
+        if data is not None:
+            (tmp_path / name).write_text(data if isinstance(data, str) else json.dumps(data))
+    (tmp_path / "sub-01").mkdir()
+    before = sorted(p.name for p in tmp_path.iterdir())
+    assert prism_status(tmp_path) == expected
+    assert sorted(p.name for p in tmp_path.iterdir()) == before  # read-only
+
+
+def test_prism_status_tolerates_a_bom(tmp_path):
+    (tmp_path / "project.json").write_bytes(b"\xef\xbb\xbf" + json.dumps({"PRISM": {}}).encode())
+    assert prism_status(tmp_path) == "prism"
+
+
+def test_prism_status_unreadable_or_missing_folder(tmp_path):
+    (tmp_path / "project.json").mkdir()  # reading a directory raises OSError
+    assert prism_status(tmp_path) == "not_prism"
+    assert prism_status(tmp_path / "nope") == "not_prism"
+    (tmp_path / "bad").mkdir()
+    (tmp_path / "bad" / "project.json").write_bytes(b"\xff\xfe{")
+    assert prism_status(tmp_path / "bad") == "not_prism"
+
+
+def _preproc(root, sub, space):
+    func = root / f"sub-{sub}" / "ses-1" / "func"
+    func.mkdir(parents=True, exist_ok=True)
+    (func / f"sub-{sub}_ses-1_task-x_space-{space}_desc-preproc_bold.nii.gz").write_bytes(b"")
+
+
+@pytest.mark.parametrize("done_subs, expected", [(["01", "02"], ["01", "02"]), (["02"], ["02"]), ([], [])])
+def test_fmriprep_progress(tmp_path, done_subs, expected):
+    bids, fmriprep = tmp_path / "bids", tmp_path / "fmriprep"
+    for s in ("01", "02"):
+        (bids / f"sub-{s}").mkdir(parents=True)
+    (fmriprep / "sub-01" / "func").mkdir(parents=True)
+    _preproc(fmriprep, "01", "T1w")  # another space does not count
+    for s in done_subs:
+        _preproc(fmriprep, s, "MNI152NLin2009cAsym")
+    assert fmriprep_progress(bids, fmriprep, "MNI152NLin2009cAsym") == (["01", "02"], expected)
+
+
+def test_fmriprep_progress_missing_fmriprep_folder(tmp_path):
+    (tmp_path / "sub-01").mkdir()
+    assert fmriprep_progress(tmp_path, tmp_path / "nope", "T1w") == (["01"], [])
 
 
 def test_explicit_mode_has_no_autodetect_sentence(tmp_path, fake_exe):
