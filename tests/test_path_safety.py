@@ -25,7 +25,7 @@ def snapshot(root):
 def wizard_body(env, **over):
     return {"bids_dir": str(env["bids"]), "fmriprep_dir": str(env["fmriprep"]), "preflight": False, "space": "MNI",
             "choices": {"task": "x", "name": "m", "recipes": [], "nuisance": "none", "exclude": [],
-                        "contrasts": {"auto": True, "pairs": []}}, **over}
+                        "contrasts": {"auto": True, "rows": []}}, **over}
 
 
 def is_json_error(res, status=None):

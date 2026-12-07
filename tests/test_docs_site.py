@@ -111,9 +111,9 @@ EXAMPLE = SRC / "_examples" / "faces_houses_model.json"
 EXAMPLE_SCAN = {"tasks": ["demo"], "columns": {"trial_type": ["faces", "houses"]}, "numeric": [],
                 "confound_columns": ["trans_x", "trans_y", "trans_z", "rot_x", "rot_y", "rot_z"]}
 EXAMPLE_CHOICES = {"task": "demo", "name": "faces_houses", "recipes": [], "nuisance": "motion6", "exclude": [],
-                   "contrasts": {"auto": True, "pairs": [{"name": "faces_gt_houses",
-                                                          "positive": ["trial_type.faces"],
-                                                          "negative": ["trial_type.houses"]}]}}
+                   "contrasts": {"auto": True, "rows": [{"Name": "faces_gt_houses",
+                                                         "ConditionList": ["trial_type.faces", "trial_type.houses"],
+                                                         "Weights": [1, -1]}]}}
 
 
 def test_example_model_is_what_the_wizard_produces():

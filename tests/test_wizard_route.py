@@ -23,7 +23,7 @@ def paths(tmp_path, **kw):
 
 def choices(**over):
     return {"task": "x", "name": "m", "recipes": [], "nuisance": "motion6", "exclude": [],
-            "contrasts": {"auto": True, "pairs": []}, **over}
+            "contrasts": {"auto": True, "rows": []}, **over}
 
 
 def test_scan_returns_tasks_columns_catalog_and_presets(tmp_path):
@@ -272,9 +272,9 @@ def test_save_failure_is_json_400(tmp_path):
     assert res.status_code == 400 and "could not save" in res.get_json()["error"]
 
 
-def test_malformed_pair_items_and_recipe_id_are_400_through_the_route(tmp_path):
-    bad_pair = {"name": "x", "positive": [{"a": 1}], "negative": ["trial_type.b"]}
-    for ch in (choices(contrasts={"auto": True, "pairs": [bad_pair]}), choices(recipes=[{"id": {}}])):
+def test_malformed_contrast_rows_and_recipe_id_are_400_through_the_route(tmp_path):
+    bad_row = {"Name": "x", "ConditionList": [{"a": 1}], "Weights": [1]}
+    for ch in (choices(contrasts={"auto": True, "rows": [bad_row]}), choices(recipes=[{"id": {}}])):
         res = post("/api/wizard/build", {**paths(tmp_path), "choices": ch, "preflight": False})
         assert res.status_code == 400
 
@@ -292,3 +292,11 @@ def test_scan_returns_the_resolved_folders_for_a_tilde_path(tmp_path, monkeypatc
     assert res.status_code == 200
     assert res.get_json()["bids_dir"] == str(tmp_path / "data" / "bids")
     assert res.get_json()["fmriprep_dir"] == str(tmp_path / "data" / "fmriprep")
+
+
+def test_a_contrast_error_returns_the_design_columns(tmp_path):
+    row = {"Name": "x", "ConditionList": ["trial_type.b"], "Weights": [1]}
+    res = post("/api/wizard/build", {**paths(tmp_path), "preflight": False,
+                                     "choices": choices(exclude=["b"], contrasts={"auto": False, "rows": [row]})})
+    assert res.status_code == 400 and res.get_json()["error"].startswith("contrast ")
+    assert res.get_json()["columns"] == ["trial_type.a"]
