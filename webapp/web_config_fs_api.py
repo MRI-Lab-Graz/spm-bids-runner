@@ -294,35 +294,3 @@ def register_config_fs_routes(
             return jsonify({'status': 'error', 'error': f'could not save: {exc}'}), 400
 
         return jsonify({'status': 'saved', 'path': filepath})
-
-    @app.route('/configs')
-    def list_configs():
-        """List configuration files."""
-        folder = request.args.get('folder', 'configs')
-
-        if not os.path.exists(folder):
-            return jsonify([])
-
-        try:
-            files = [name for name in os.listdir(folder) if name.endswith('.json')]
-            return jsonify(files)
-        except Exception:
-            return jsonify([])
-
-    @app.route('/load_config')
-    def api_load_config():
-        """Load configuration (legacy endpoint)."""
-        folder = request.args.get('folder', 'configs')
-        filename = request.args.get('filename')
-
-        if not filename:
-            return jsonify({'error': 'No filename provided'}), 400
-
-        try:
-            filepath = safe_target(filename, base=folder)
-        except UnsafePath as exc:
-            return jsonify({'error': str(exc)}), exc.status
-        if not os.path.exists(filepath):
-            return jsonify({'error': 'File not found'}), 404
-
-        return _json_file_response(filepath)

@@ -477,7 +477,7 @@ class TestWebRoutes(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.get_json()["success"], False)
 
-    def test_legacy_config_endpoints_roundtrip(self):
+    def test_save_config_writes_the_file(self):
         folder = Path(self.temp_dir.name) / "legacy-configs"
 
         save_response = self.client.post(
@@ -492,32 +492,10 @@ class TestWebRoutes(unittest.TestCase):
         self.assertEqual(save_response.status_code, 200)
         self.assertTrue((folder / "saved.json").exists())
 
-        list_response = self.client.get("/configs", query_string={"folder": str(folder)})
-        self.assertEqual(list_response.status_code, 200)
-        self.assertEqual(list_response.get_json(), ["saved.json"])
-
-        load_response = self.client.get(
-            "/load_config",
-            query_string={"folder": str(folder), "filename": "saved.json"},
-        )
-        self.assertEqual(load_response.status_code, 200)
-        self.assertEqual(load_response.get_json()["SPACE"], "MNI152NLin2009cAsym")
-
-    def test_legacy_config_endpoints_handle_missing_inputs(self):
-        folder = Path(self.temp_dir.name) / "missing-folder"
-
-        list_response = self.client.get("/configs", query_string={"folder": str(folder)})
-        self.assertEqual(list_response.status_code, 200)
-        self.assertEqual(list_response.get_json(), [])
-
-        missing_filename = self.client.get("/load_config", query_string={"folder": str(folder)})
-        self.assertEqual(missing_filename.status_code, 400)
-
-        missing_file = self.client.get(
-            "/load_config",
-            query_string={"folder": str(folder), "filename": "missing.json"},
-        )
-        self.assertEqual(missing_file.status_code, 404)
+    def test_load_button_and_its_routes_are_gone(self):
+        self.assertNotIn(b"btn-load-config", self.client.get("/analysis", follow_redirects=True).data)
+        self.assertEqual(self.client.get("/configs").status_code, 404)
+        self.assertEqual(self.client.get("/load_config").status_code, 404)
 
     def test_run_requires_actions(self):
         response = self.client.post("/run", json={})

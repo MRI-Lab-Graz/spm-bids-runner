@@ -142,6 +142,78 @@ class TestTransformerHandoff(unittest.TestCase):
         self.assertIn("/transformer-builder/", self.page.url)
         self.assertIsNone(self.page.evaluate(f"sessionStorage.getItem('{PENDING_KEY}')"))
 
+    def add_filter(self):
+        page = self.page
+        page.click('.btn-add-op[data-op="Filter"]')
+        page.click("#op-1 .col-drop-zone")
+        page.click(".col-picker-item >> text=trial_type")
+
+    def test_apply_with_a_quoted_filter_value_is_refused(self):
+        self.open_analysis_editor()
+        self.go_to_builder()
+        self.add_filter()
+        self.page.fill('#op-1 input[data-field="Output"]', "o")
+        for query in ("trial_type == 'a'", 'trial_type~="a"'):
+            with self.subTest(query=query):
+                self.page.fill('#op-1 input[data-field="Query"]', query)
+                self.page.click("#btn-apply-model")
+                self.assertIn("/transformer-builder/", self.page.url)
+                self.assertIn("Remove the quotes in the Filter query: bidspm treats them as part of the value, "
+                              "so no trial would match.", self.page.inner_text("#scan-status"))
+                self.assertIsNone(self.page.evaluate(f"sessionStorage.getItem('{PENDING_KEY}')"))
+
+    def test_value_pill_builds_an_unquoted_query(self):
+        self.open_analysis_editor()
+        self.go_to_builder()
+        self.add_filter()
+        self.page.select_option("#op-1 .query-col-select", "trial_type")
+        self.page.click('#op-1 .val-pill[data-val="a"]')
+        self.assertEqual(self.page.input_value('#op-1 input[data-field="Query"]'), "trial_type==a")
+
+    def open_filter_pills(self, *values):
+        rows = "".join(f"{i}\t1\t{v}\n" for i, v in enumerate(values))
+        (self.root / "bids" / "sub-01" / "func" / "sub-01_task-motor_events.tsv").write_text(
+            "onset\tduration\ttrial_type\n" + rows)
+        self.open_analysis_editor()
+        self.go_to_builder()
+        self.add_filter()
+        self.page.fill('#op-1 input[data-field="Output"]', "o")  # without it the pills narrow to the query's own values
+        self.page.select_option("#op-1 .query-col-select", "trial_type")
+
+    def test_value_pill_does_not_write_a_value_read_as_a_pattern(self):
+        self.open_filter_pills("a(1)", "b")
+        query, pill = '#op-1 input[data-field="Query"]', '#op-1 .val-pill[data-val="a(1)"]'
+        for before in ("", "trial_type==b"):  # alone, and as part of a multi-value selection
+            with self.subTest(before=before):
+                if before:
+                    self.page.click('#op-1 .val-pill[data-val="b"]')
+                self.page.click(pill)
+                self.assertEqual(self.page.input_value(query), before)
+                self.assertNotIn("active", self.page.get_attribute(pill, "class").split())
+                self.assertEqual(self.page.inner_text("#scan-status"),
+                                 '"a(1)" contains characters bidspm reads as a pattern; type the query by hand.')
+
+    def test_value_pill_still_writes_a_numeric_value_with_a_dot(self):
+        self.open_filter_pills("1.5", "2")
+        self.page.click('#op-1 .val-pill[data-val="1.5"]')
+        self.assertEqual(self.page.input_value('#op-1 input[data-field="Query"]'), "trial_type==1.5")
+
+    def test_value_pills_refuse_several_numbers_and_a_dotted_number_among_text(self):
+        self.open_filter_pills("1", "2", "1.5", "b")
+        query = '#op-1 input[data-field="Query"]'
+        cases = (("1", "2", "bidspm cannot filter a number column on several values; "
+                            "use one value or a range such as >= with a second Filter step."),
+                 ("b", "1.5", '"1.5" contains characters bidspm reads as a pattern; type the query by hand.'))
+        for first, second, warning in cases:
+            with self.subTest(second=second):
+                self.page.fill(query, "")
+                self.page.select_option("#op-1 .query-col-select", "trial_type")  # re-renders the pills from the query
+                self.page.click(f'#op-1 .val-pill[data-val="{first}"]')
+                self.page.click(f'#op-1 .val-pill[data-val="{second}"]')
+                self.assertEqual(self.page.input_value(query), f"trial_type=={first}")
+                self.assertNotIn("active", self.page.get_attribute(f'#op-1 .val-pill[data-val="{second}"]', "class").split())
+                self.assertEqual(self.page.inner_text("#scan-status"), warning)
+
     def test_apply_with_a_threshold_without_bounds_is_refused_not_dropped(self):
         self.open_analysis_editor()
         self.go_to_builder()

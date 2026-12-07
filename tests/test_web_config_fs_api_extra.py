@@ -184,12 +184,6 @@ class TestBrowseAndFileContentErrorBranches(unittest.TestCase):
         self.assertEqual(response.status_code, 500)
         self.assertIn("error", response.get_json())
 
-    def test_list_configs_returns_empty_list_on_error(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            with patch("webapp.web_config_fs_api.os.listdir", side_effect=OSError("denied")):
-                response = self.client.get("/configs", query_string={"folder": tmp})
-        self.assertEqual(response.get_json(), [])
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -175,23 +175,6 @@ def test_load_config_file_never_500s(env):
     assert c.get("/load_config_file", query_string={"path": str(env["out"] / "none.json")}).status_code == 200
 
 
-def test_load_config_legacy_traversal_and_errors(env):
-    c = env["c"]
-    folder = env["out"] / "cfgs"
-    folder.mkdir()
-    (env["out"] / "secret.json").write_text('{"s": 1}')
-    (folder / "bad.json").write_text("{bad")
-    (folder / "ok.json").write_text('{"a": 1}')
-    for fn in ("../secret.json", str(env["out"] / "secret.json")):
-        res = c.get("/load_config", query_string={"folder": str(folder), "filename": fn})
-        assert res.is_json and res.status_code in (400, 403), (fn, res.status_code)
-    res = c.get("/load_config", query_string={"folder": str(folder), "filename": "bad.json"})
-    assert res.is_json and res.status_code == 422
-    res = c.get("/load_config", query_string={"folder": str(folder), "filename": "."})
-    assert res.is_json and res.status_code in (400, 404, 422)
-    assert c.get("/load_config", query_string={"folder": str(folder), "filename": "ok.json"}).get_json() == {"a": 1}
-
-
 def test_wizard_default_save_folder_is_the_projects_models_folder():
     """The page hands the wizard <derivatives>/models (what Pipeline resolves a relative MODELS_FILE against)."""
     from webapp.web_pages import wizard_models_dir

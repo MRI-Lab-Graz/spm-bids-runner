@@ -2,6 +2,8 @@
 import subprocess
 from unittest.mock import patch
 
+import pytest
+
 from lib import preflight
 from lib.preflight import check_atlases, check_image, docker_image_present, run_preflight_from_config, signature
 from tests.preflight_support import make_trees
@@ -103,3 +105,17 @@ def test_signature_tracks_roi_settings_but_never_probes_docker():
     with patch("lib.preflight.subprocess.run", side_effect=AssertionError("no docker call")):
         assert signature({"BIDS_DIR": "/b", "ROI": True}, "", "skip", [], False) != \
             signature({"BIDS_DIR": "/b"}, "", "skip", [], False)
+
+
+@pytest.mark.parametrize("which, present, state, label", [
+    (None, True, "not_installed", "Docker not installed"), ("/usr/bin/docker", None, "not_running", "Docker not running"),
+    ("/usr/bin/docker", False, "image_missing", "Image missing"), ("/usr/bin/docker", True, "ready", "Docker ready")])
+def test_docker_status(monkeypatch, which, present, state, label):
+    monkeypatch.setattr(preflight.shutil, "which", lambda name: which)
+    monkeypatch.setattr(preflight, "_image_present", lambda image: present)
+    result = preflight.docker_status("docker", "img:1")
+    assert result["state"] == state and result["label"] == label and bool(result["fix"]) == (state != "ready")
+
+
+def test_docker_status_hidden_for_apptainer():
+    assert preflight.docker_status("apptainer", "") == {"state": "hidden", "label": "", "fix": ""}
