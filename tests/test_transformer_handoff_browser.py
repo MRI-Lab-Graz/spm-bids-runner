@@ -142,6 +142,34 @@ class TestTransformerHandoff(unittest.TestCase):
         self.assertIn("/transformer-builder/", self.page.url)
         self.assertIsNone(self.page.evaluate(f"sessionStorage.getItem('{PENDING_KEY}')"))
 
+    def add_filter(self):
+        page = self.page
+        page.click('.btn-add-op[data-op="Filter"]')
+        page.click("#op-1 .col-drop-zone")
+        page.click(".col-picker-item >> text=trial_type")
+
+    def test_apply_with_a_quoted_filter_value_is_refused(self):
+        self.open_analysis_editor()
+        self.go_to_builder()
+        self.add_filter()
+        self.page.fill('#op-1 input[data-field="Output"]', "o")
+        for query in ("trial_type == 'a'", 'trial_type~="a"'):
+            with self.subTest(query=query):
+                self.page.fill('#op-1 input[data-field="Query"]', query)
+                self.page.click("#btn-apply-model")
+                self.assertIn("/transformer-builder/", self.page.url)
+                self.assertIn("Remove the quotes in the Filter query: bidspm treats them as part of the value, "
+                              "so no trial would match.", self.page.inner_text("#scan-status"))
+                self.assertIsNone(self.page.evaluate(f"sessionStorage.getItem('{PENDING_KEY}')"))
+
+    def test_value_pill_builds_an_unquoted_query(self):
+        self.open_analysis_editor()
+        self.go_to_builder()
+        self.add_filter()
+        self.page.select_option("#op-1 .query-col-select", "trial_type")
+        self.page.click('#op-1 .val-pill[data-val="a"]')
+        self.assertEqual(self.page.input_value('#op-1 input[data-field="Query"]'), "trial_type==a")
+
     def test_apply_with_a_threshold_without_bounds_is_refused_not_dropped(self):
         self.open_analysis_editor()
         self.go_to_builder()
