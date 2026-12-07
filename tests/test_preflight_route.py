@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from lib.config import DEFAULT_DOCKER_IMAGE
 from spm_bids_runner_gui import app
 from tests.preflight_support import make_trees
 
@@ -174,3 +175,38 @@ def test_job_route_rejects_unknown_validator_but_allows_off(tmp_path):
     assert bad.status_code == 400 and "validator" in bad.get_json()["error"]
     ok = client.post("/api/preflight/start", json={"config": cfg(tmp_path), "validator": "off"})
     assert ok.status_code == 200 and ok.get_json()["id"]
+
+
+def _status(monkeypatch, query="", projects=None):
+    """(response, images docker was asked about) for GET /api/docker-status."""
+    import spm_bids_runner_gui
+    asked = []
+    monkeypatch.setattr("lib.preflight.shutil.which", lambda name: "/usr/bin/docker")
+    monkeypatch.setattr("lib.preflight._image_present", lambda image: asked.append(image) or True)
+    if projects is not None:
+        monkeypatch.setattr(spm_bids_runner_gui, "project_manager", projects)
+    return app.test_client().get("/api/docker-status" + query), asked
+
+
+def test_docker_status_without_a_known_project_checks_the_default_image(tmp_path, monkeypatch):
+    from lib.project_manager import ProjectManager
+    for query in ("", "?project_id=nope", "?image=evil:1"):
+        res, asked = _status(monkeypatch, query, ProjectManager(tmp_path))
+        assert res.status_code == 200 and res.get_json()["state"] == "ready"
+        assert asked == [DEFAULT_DOCKER_IMAGE]
+
+
+def test_docker_status_checks_the_projects_own_image(tmp_path, monkeypatch):
+    from lib.project_manager import ProjectManager
+    manager = ProjectManager(tmp_path)
+    project = manager.create_project("p", config={"docker_image": "own/image:2"})
+    res, asked = _status(monkeypatch, f"?project_id={project.id}", manager)
+    assert res.get_json()["state"] == "ready" and asked == ["own/image:2"]
+
+
+def test_docker_status_project_id_cannot_leave_the_projects_folder(tmp_path, monkeypatch):
+    from lib.project_manager import ProjectManager
+    outside = ProjectManager(tmp_path / "elsewhere").create_project("p", config={"docker_image": "evil:1"})
+    manager = ProjectManager(tmp_path / "projects")
+    _, asked = _status(monkeypatch, f"?project_id=../elsewhere/{outside.id}", manager)
+    assert asked == [DEFAULT_DOCKER_IMAGE]

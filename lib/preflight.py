@@ -588,6 +588,20 @@ def check_image(container_type, image):
                   f"Build it: docker build -f containers/dockerfile/dockerfile -t {image} .  or pull it: docker pull {image}")]
 
 
+_DOCKER_STATES = {"container": ("not_installed", "Docker not installed"),
+                  "docker_not_running": ("not_running", "Docker not running"),
+                  "image_missing": ("image_missing", "Image missing")}
+
+
+def docker_status(container_type, image):
+    """The top-bar badge: the readiness check's container/image items as {"state", "label", "fix"}."""
+    if container_type != "docker":
+        return {"state": "hidden", "label": "", "fix": ""}
+    found = check_container(container_type) or check_image(container_type, image)
+    state, label = _DOCKER_STATES[found[0]["id"]] if found else ("ready", "Docker ready")
+    return {"state": state, "label": label, "fix": found[0]["fix"] if found else ""}
+
+
 def check_atlases(cfg, actions):
     """The image ships no atlas (licences, docs/third-party-licenses.md): say so before a run, not in its log."""
     out = []
