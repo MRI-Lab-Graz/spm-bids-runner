@@ -21,9 +21,12 @@ const STEPS = ['task', 'transform', 'regressors', 'nuisance', 'contrasts', 'revi
         // A contrast row still being filled in is not sent to the build; its problem blocks leaving the step instead.
         const rowProblems = name === 'contrasts' ? wiz.table?.problems() || [] : [];
         if (rowProblems.length) return rowProblems[0];
-        // A contrast error (e.g. a comparison whose condition was unticked) is fixed on the Contrasts step, so it
-        // only blocks leaving that step; any other build error blocks every step.
-        if (wiz.buildError && (name === 'contrasts' || !wiz.contrastError)) return 'The current choices do not build. See the message above.';
+        // A build error is about the choices from Regressors on, so Task and Transform can always be left (a new step
+        // can untick a modulated condition). A contrast error (e.g. a comparison whose condition was unticked) is fixed on
+        // the Contrasts step, so it only blocks leaving that step.
+        if (wiz.buildError && stepIndex(name) >= stepIndex('regressors') && (name === 'contrasts' || !wiz.contrastError)) {
+            return 'The current choices do not build. See the message above.';
+        }
         if (strict && wiz.edit !== wiz.built) return UPDATING;
         return null;
     }
@@ -42,12 +45,13 @@ const STEPS = ['task', 'transform', 'regressors', 'nuisance', 'contrasts', 'revi
         return '';
     }
 
+    // A step is ticked whenever it is filled in, before or after the current one (as on the analysis page strip).
     function renderStage() {
         const cur = stepIndex(wiz.step);
         document.querySelectorAll('[data-wiz-step]').forEach((s) => s.classList.toggle('stage-hidden', s.dataset.wizStep !== wiz.step));
         document.querySelectorAll('[data-wiz-btn]').forEach((btn) => {
             const name = btn.dataset.wizBtn;
-            const done = stepIndex(name) < cur && !blocker(name);
+            const done = name !== wiz.step && name !== 'review' && !blocker(name);
             btn.classList.toggle('current', name === wiz.step);
             btn.classList.toggle('done', done);
             btn.classList.toggle('upcoming', name !== wiz.step && !done);

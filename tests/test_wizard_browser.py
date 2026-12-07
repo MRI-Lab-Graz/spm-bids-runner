@@ -355,7 +355,8 @@ class TestWizardPage(unittest.TestCase):
         page = self.open_wizard()
         cls = lambda s: page.get_attribute(f"[data-wiz-btn={s}]", "class").split()
         self.assertIn("current", cls("task"))
-        self.assertIn("upcoming", cls("transform"))
+        self.assertIn("done", cls("transform"))  # filled in (no steps), so ticked even after the current step
+        self.assertIn("upcoming", cls("review"))
         self.assertEqual(page.inner_text("[data-wiz-btn=task] .stage-btn-summary").strip(), "")
         click_box(page, "b")
         wizard_go_to(page, "nuisance")
@@ -698,6 +699,35 @@ class TestWizardPage(unittest.TestCase):
         self.assertIn("trial_type.b", page.inner_text("#wiz-error"))  # the contrast that used it is not dropped either
         self.assertEqual(page.input_value("#wiz-name"), "kept")
         self.assertEqual(self.errors, [])
+
+    def test_a_filter_on_a_modulated_condition_does_not_trap_the_user_on_transform(self):
+        # trial_type.item carries a modulator; the Filter makes ok.item, so trial_type.item is unticked by default
+        page = self.come_back([FILTER], modulators=[{"regressor": "trial_type.item", "column": "rt", "polynomial": 1}])
+        self.assertEqual(self.visible_steps(page), ["transform"])
+        self.assertIn("trial_type.item", page.inner_text("#wiz-error"))  # the build error names it
+        self.assertEqual(page.get_attribute("#wiz-next", "aria-disabled"), "false")
+        page.click("#wiz-next")
+        page.wait_for_selector("[data-wiz-btn=regressors][aria-current=step]")
+        self.assertIn("trial_type.item", page.inner_text("#wiz-modulator-note"))  # the modulator is marked, not dropped
+        self.assertEqual(page.locator("#wiz-modulators .wiz-modulator").count(), 1)
+        self.assertEqual(page.get_attribute("#wiz-next", "aria-disabled"), "true")  # the problem blocks here, not before
+        self.assertIn("do not build", page.inner_text("#wiz-hint"))
+        click_box(page, "item")
+        self.assertEqual(page.inner_text("#wiz-modulator-note"), "")
+        page.wait_for_function("document.getElementById('wiz-error').innerText.includes('same name')")  # ok.item is ticked too
+        page.uncheck("#wiz-conditions input[value='ok.item']")
+        page.wait_for_function("wiz.edit === wiz.built && !wiz.buildError")
+        self.assertEqual(page.get_attribute("#wiz-next", "aria-disabled"), "false")
+        self.assertEqual(self.errors, [])
+
+    def test_after_the_builder_round_trip_filled_later_steps_are_ticked(self):
+        page = self.come_back([])
+        cls = lambda s: page.get_attribute(f"[data-wiz-btn={s}]", "class").split()
+        self.assertIn("current", cls("transform"))
+        for step in ("task", "regressors", "nuisance", "contrasts"):
+            self.assertIn("done", cls(step), step)
+        self.assertIn("motion6", page.inner_text("[data-wiz-btn=nuisance] .stage-btn-summary"))
+        self.assertNotIn("done", cls("review"))
 
     def test_steps_returned_after_a_task_change_are_counted_for_the_current_task(self):
         page = self.come_back([], task="y", ticks={"trial_type.item": True, "trial_type.a": False})
