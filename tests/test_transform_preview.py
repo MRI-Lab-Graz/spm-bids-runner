@@ -17,7 +17,6 @@ PINNED = {
     "unknown_word_boundary": {"tt_b"}, "unknown_posix_class": {"tt_p"}, "unknown_posix_negated": {"tt_p"},
     "unknown_posix_inner": {"tt_p"}, "unknown_ignorecase_nonascii": {"tt_i"}, "unknown_named_group": {"tt_g"},
     "unknown_label_then_filter": {"trial_type_label", "rt_l"},
-    "unknown_threshold_then_missing_column": {"rt_t", "tt_m"},
     "unknown_merge_without_columns": ALL,
     "error_bad_regex": {"trial_type"},  # Python rejects it; PCRE might not, so we cannot say bidspm stops
 }
@@ -75,7 +74,7 @@ def test_query_on_filtered_column_is_unknown():
 
 def test_unsupported_step_spreads_unknown():
     cols = {"onset": [1.0], "duration": [1.0], "rt": [0.3], "trial_type": ["a"]}
-    steps = [{"Name": "Threshold", "Input": ["rt"], "Output": ["rt_t"], "Threshold": 0.2},
+    steps = [{"Name": "Scale", "Input": ["rt"], "Output": ["rt_t"], "Threshold": 0.2},
              {"Name": "Concatenate", "Input": ["trial_type", "rt_t"], "Output": ["both"]}]
     out, unknown, warnings = apply_steps(cols, steps)
     assert {"rt_t", "both"} <= set(unknown) and "both" not in out and "rt_t" not in out
@@ -150,7 +149,7 @@ def test_regex_outside_the_shared_dialect_is_unknown(query):
 
 def test_after_an_unreproduced_step_a_missing_column_is_unknown_not_absent():
     cols = {"onset": [1.0], "duration": [1.0], "t": ["go"], "rt": [0.3]}
-    steps = [{"Name": "Threshold", "Input": ["rt"], "Output": ["rt_t"]},
+    steps = [{"Name": "Scale", "Input": ["rt"], "Output": ["rt_t"]},
              {"Name": "Filter", "Input": ["t"], "Query": "nobody==1", "Output": ["x"]},
              {"Name": "Concatenate", "Input": ["t", "nobody"], "Output": ["c"]}]
     out, unknown, _ = apply_steps(cols, steps)
@@ -173,7 +172,7 @@ def test_read_columns_blanks_and_bytes_like_octave(tmp_path):
 
 @pytest.mark.parametrize("step, stops", [({"Name": "Sum"}, True), ({"Name": "Power"}, True), ({"Name": "Split"}, True),
                                          ({"Name": "Scale"}, False), ({"Name": "Rename"}, False),
-                                         ({"Name": "Threshold"}, False), ({"Name": "Assign"}, False)])
+                                         ({"Name": "Scale"}, False), ({"Name": "Assign"}, False)])
 def test_unreproduced_steps_without_columns(step, stops):
     cols = {"onset": [1.0], "duration": [1.0], "t": ["go"]}
     out, unknown, warnings = apply_steps(cols, [step])
@@ -255,13 +254,13 @@ def test_factor_columns_are_bare_refs(tmp_path):
 
 def test_unreadable_file_and_unknown_column_warn(tmp_path):
     bids, names = two_runs(tmp_path, RUN1, RUN2, "onset\tduration\ttrial_type\n1\t1\ta#b\n")
-    steps = [{"Name": "Threshold", "Input": ["response_time"], "Output": ["rt_t"]},
+    steps = [{"Name": "Scale", "Input": ["response_time"], "Output": ["rt_t"]},
              {"Name": "Filter", "Input": ["trial_type"], "Query": "rt_t==1", "Output": ["t"]}]
     res = condition_counts(bids, "x", steps)
     assert res["runs"] == 2
     assert any(names[2] in w and "not counted" in w for w in res["warnings"])
     assert not any(r.startswith(("t.", "rt_t")) for r in by_ref(res))
-    threshold = [w for w in res["warnings"] if w.startswith("step 1 (Threshold)")]
+    threshold = [w for w in res["warnings"] if w.startswith("step 1 (Scale)")]
     assert len(threshold) == 1 and "2 files" in threshold[0]
 
 
