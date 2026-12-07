@@ -189,6 +189,24 @@ class TestTransformerHandoff(unittest.TestCase):
             self.page.wait_for_timeout(50)
         self.fail("request not seen")
 
+    def test_a_step_without_output_lists_what_it_writes_in_place(self):
+        self.open_analysis_editor()
+        steps = [{"Name": "Replace", "Input": ["trial_type"], "Replace": [{"key": "a", "value": "c"}]}]
+        self.page.evaluate("""(steps) => {
+            modelEditorDraft.Nodes[0].Transformations = {Transformer: 'bidspm', Instructions: steps};
+            return showNewConditions({instructions: steps, generatedColumns: []});
+        }""", steps)
+        self.assertEqual(sorted(self.listed()), ["trial_type.b", "trial_type.c"])
+
+    def test_adding_next_to_a_pattern_in_x_is_refused(self):
+        self.open_analysis_editor()
+        self.list_for("cond_out")
+        x = "modelEditorDraft.Nodes[0].Model.X"
+        self.page.evaluate(f"{x} = ['trial_type.*', 1]")
+        self.page.evaluate("addNewConditionsToModel()")
+        self.assertEqual(self.page.evaluate(x), ["trial_type.*", 1])
+        self.assertIn("'trial_type.*'", self.page.inner_text("#new-conditions-status"))
+
     def test_a_failed_count_leaves_no_list_to_add(self):
         self.open_analysis_editor()
         self.list_for("cond_out")
