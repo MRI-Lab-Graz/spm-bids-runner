@@ -313,8 +313,9 @@ async function showNewConditions(result) {
         status.textContent = `The conditions could not be counted: ${data?.error || `HTTP ${res?.status}`}`;
         return;
     }
-    // a ref's column is the part before the first "."; a true/false Factor column is a bare ref
-    const made = new Set(result.generatedColumns);
+    // a ref's column is the part before the first "."; a true/false Factor column is a bare ref. A step without
+    // Output (e.g. a Replace on trial_type) writes its Input in place.
+    const made = new Set([...result.generatedColumns, ...result.instructions.flatMap(s => [].concat(s.Output ?? s.Input ?? []))]);
     const counts = {...data, conditions: data.conditions.filter(c => made.has(c.ref.split('.', 1)[0]))};
     const inX = new Set(runNodes().flatMap(node => node.Model?.X ?? []));
     const ticks = Object.fromEntries(counts.conditions.filter(c => inX.has(c.ref)).map(c => [c.ref, true]));
@@ -341,6 +342,12 @@ function addNewConditionsToModel() {
         const model = node.Model ??= {};
         const x = model.X ??= [];
         const adding = ticked.filter(ref => !x.includes(ref));
+        const pattern = x.find(v => typeof v === 'string' && /[*?[]/.test(v));
+        if (adding.length && pattern) {
+            status.textContent = `The design matrix has the pattern '${pattern}', whose SPM names cannot be checked against new conditions; `
+                + 'replace it with the conditions it stands for in the design-matrix panel, then add';
+            return;
+        }
         const seen = new Map(x.filter(v => typeof v === 'string').map(v => [spmName(v), v]));
         for (const ref of adding) {
             const other = seen.get(spmName(ref));
