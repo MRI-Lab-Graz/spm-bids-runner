@@ -204,7 +204,11 @@ function renderModulators() {
             select('polynomial', 'Polynomial order', [1, 2, 3], m), remove);
     }));
     $('wiz-add-modulator').disabled = !(ticked.length && numeric.length);
-    $('wiz-modulator-note').textContent = numeric.length ? '' : 'The events have no numeric column.';
+    // a modulator stays when its regressor is unticked (by the user or by changed steps): it is named, never dropped
+    const orphans = [...new Set(wiz.modulators.map((m) => m.regressor).filter((r) => !ticked.includes(r)))];
+    $('wiz-modulator-note').textContent = orphans.length
+        ? `Not ticked, so its modulator cannot be built: ${orphans.join(', ')}. Tick it again or remove the modulator.`
+        : numeric.length ? '' : 'The events have no numeric column.';
 }
 
 function addModulator() {
