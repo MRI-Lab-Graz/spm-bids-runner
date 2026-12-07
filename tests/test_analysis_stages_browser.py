@@ -283,6 +283,14 @@ class TestAnalysisStages(unittest.TestCase):
                 if done:
                     self.assertTrue(page.inner_text(f"[data-stage-btn={step}] .stage-btn-summary").strip(), step)
 
+    def test_an_unfilled_step_is_not_ticked(self):
+        tmp = Path(self.tmp.name)
+        pid = post_json(self.base + "/api/projects", {"name": "no-model", "config": {
+            "bids_folder": str(tmp / "bids"), "tasks": ["motor"]}})["project"]["id"]
+        page = self.open_page(pid)
+        self.assertEqual(page.input_value("#input-MODELS_FILE"), "")
+        self.assertNotIn("done", page.get_attribute("[data-stage-btn=model]", "class").split())
+
     def test_summary_is_rendered_as_text(self):
         page = self.open_page()
         page.evaluate("""() => { const f = document.getElementById('input-MODELS_FILE'); f.value = '/x/<b>m.json';
