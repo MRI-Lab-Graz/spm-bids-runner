@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+
+{% block title %}Results - {{ current_project.name }} - SPM BIDS Runner{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <h4 class="mb-0"><i class="fas fa-brain me-2 text-primary"></i>Results: {{ current_project.name }}</h4>
+        <a class="btn btn-outline-secondary btn-sm" href="/analysis/{{ current_project_id }}"><i class="fas fa-arrow-left me-1"></i>Back to analysis</a>
+    </div>
+    <div id="res-error" class="alert alert-danger py-2 small" role="alert" hidden></div>
+
+    <form id="res-form" class="card card-body mb-3">
+        <div class="row g-2 align-items-end">
+            <div class="col-lg-4"><label class="form-label small mb-0" for="res-analysis">Analysis</label>
+                <select id="res-analysis" class="form-select form-select-sm"></select></div>
+            <div class="col-lg-3"><label class="form-label small mb-0" for="res-contrast">Contrast</label>
+                <select id="res-contrast" class="form-select form-select-sm"></select></div>
+            <div class="col-lg-2"><label class="form-label small mb-0" for="res-correction">Correction</label>
+                <select id="res-correction" class="form-select form-select-sm">
+                    <option value="none">None (uncorrected)</option>
+                    <option value="fwe">FWE (family-wise error)</option>
+                </select></div>
+            <div class="col-6 col-lg-1"><label class="form-label small mb-0" for="res-p">Voxel p &lt;</label>
+                <input id="res-p" class="form-control form-control-sm" type="number" step="any" min="0" max="1" value="0.001"></div>
+            <div class="col-6 col-lg-1"><label class="form-label small mb-0" for="res-k">Min. voxels</label>
+                <input id="res-k" class="form-control form-control-sm" type="number" step="1" min="0" value="10"></div>
+            <div class="col-lg-1"><button class="btn btn-primary btn-sm w-100" type="submit">Show</button></div>
+        </div>
+    </form>
+
+    <div class="row g-3">
+        <div class="col-xl-7">
+            <div class="card card-body">
+                <img id="res-brain" class="img-fluid rounded" alt="Thresholded t map on three brain slices">
+                <div class="small text-muted mt-1">Slices at <span id="res-at"></span> mm. Left is on the left. <span id="res-info"></span></div>
+            </div>
+            <div class="card card-body mt-3">
+                <table id="res-table" class="table table-sm align-middle mb-1">
+                    <thead><tr><th>Peak x, y, z (mm)</th><th>t</th><th>p (uncorrected)</th><th>p (FWE)</th><th>Cluster size (voxels)</th></tr></thead>
+                    <tbody></tbody>
+                </table>
+                <div class="small text-muted">One peak per cluster. Click a position to move the slices there. "Uncorrected" ignores
+                    that thousands of voxels are tested; "FWE" corrects for it as SPM does (random field theory).</div>
+            </div>
+        </div>
+        <div class="col-xl-5">
+            <div class="card card-body"><img id="res-design" class="img-fluid" alt="Design matrix"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const API = '/api/results/{{ current_project_id|urlencode }}';
+    const $ = (id) => document.getElementById(id);
+    let newest = 0;  // answers to older requests are ignored
+
+    function showError(message) {
+        $('res-error').textContent = message || '';
+        $('res-error').hidden = !message;
+    }
+
+    async function get(path, query) {
+        const response = await fetch(`${API}/${path}?${new URLSearchParams(query || {})}`);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        return data;
+    }
+
+    function clearMap() {
+        $('res-brain').removeAttribute('src');
+        $('res-at').textContent = $('res-info').textContent = '';
+        $('res-table').tBodies[0].replaceChildren();
+    }
+
+    function row(cluster) {
+        const tr = document.createElement('tr');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-link btn-sm p-0';
+        button.textContent = `${cluster.x}, ${cluster.y}, ${cluster.z}`;
+        button.addEventListener('click', () => showMap(cluster));
+        const fwe = cluster.p_fwe === null ? '-' : cluster.p_fwe < 0.001 ? cluster.p_fwe.toExponential(1) : cluster.p_fwe.toFixed(3);
+        [button, cluster.t.toFixed(2), cluster.p.toExponential(1), fwe, cluster.voxels].forEach((value) => {
+            const td = document.createElement('td');
+            td.append(value);
+            tr.append(td);
+        });
+        return tr;
+    }
+
+    async function showMap(at) {
+        const seq = ++newest;
+        const query = {analysis: $('res-analysis').value, contrast: $('res-contrast').value, p: $('res-p').value, k: $('res-k').value, correction: $('res-correction').value};
+        if (at) Object.assign(query, {x: at.x, y: at.y, z: at.z});
+        try {
+            const data = await get('map', query);
+            if (seq !== newest) return;
+            showError('');
+            $('res-brain').src = data.brain;
+            $('res-at').textContent = data.at.join(', ');
+            $('res-info').textContent = `t > ${data.t_threshold.toFixed(2)} (df ${Math.round(data.df)}, ${data.correction === 'fwe' ? 'FWE-corrected' : 'uncorrected'}), background: ${data.background}.`;
+            const rows = data.clusters.map(row);
+            if (!rows.length) {
+                const tr = document.createElement('tr');
+                const td = document.createElement('td');
+                td.colSpan = 5;
+                td.textContent = 'Nothing survives this threshold. With one subject that is common after FWE correction.';
+                tr.append(td);
+                rows.push(tr);
+            }
+            $('res-table').tBodies[0].replaceChildren(...rows);
+        } catch (error) {
+            if (seq !== newest) return;
+            clearMap();
+            showError(error.message);
+        }
+    }
+
+    async function loadAnalysis() {
+        newest++;
+        clearMap();
+        $('res-design').removeAttribute('src');
+        try {
+            const data = await get('analysis', {analysis: $('res-analysis').value});
+            $('res-design').src = data.design || '';
+            $('res-contrast').replaceChildren(...data.contrasts.map((c) => new Option(c.name, c.index)));
+            // the combined-runs contrasts are listed after the per-run ones; start on one of those
+            const combined = data.contrasts.find((c) => !/_run-/.test(c.name));
+            if (combined) $('res-contrast').value = combined.index;
+            showError('');
+            showMap();
+        } catch (error) {
+            showError(error.message);
+        }
+    }
+
+    $('res-analysis').addEventListener('change', loadAnalysis);
+    $('res-contrast').addEventListener('change', () => showMap());
+    $('res-correction').addEventListener('change', () => {
+        const fwe = $('res-correction').value === 'fwe';  // the usual levels; the user can change them afterwards
+        $('res-p').value = fwe ? '0.05' : '0.001';
+        $('res-k').value = fwe ? '0' : '10';
+        showMap();
+    });
+    $('res-form').addEventListener('submit', (event) => { event.preventDefault(); showMap(); });
+
+    get('analyses').then((data) => {
+        if (!data.analyses.length) return showError('No SPM analysis found in the output folder yet. Run the Stats step first.');
+        $('res-analysis').replaceChildren(...data.analyses.map((a) => new Option(a.replace(/^bidspm-stats\//, ''), a)));
+        loadAnalysis();
+    }).catch((error) => showError(error.message));
+});
+</script>
+{% endblock %}
