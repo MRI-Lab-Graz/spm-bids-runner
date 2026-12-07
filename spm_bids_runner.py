@@ -155,8 +155,11 @@ def parse_arguments():
     
     # Actions
     parser.add_argument('--action', nargs='+',
-                       choices=['smooth', 'stats', 'dataset', 'report', 'bms'],
+                       choices=['smooth', 'stats', 'dataset', 'report', 'bms', 'tfce'],
                        help='Actions to perform')
+    parser.add_argument('--n-perm', type=int, default=1000, dest='n_perm',
+                       help='Permutations for --action tfce (group test with TFCE). 1000 takes minutes, '
+                            'use 5000 for a result to report')
     parser.add_argument('--models-dir', '--models_dir',
                        dest='models_dir',
                        help='Directory of competing BIDS-StatsModel JSON files to compare '
@@ -371,6 +374,21 @@ def _handle_report(config_file: str, args, processed_subjects: Optional[List[str
     print(f"\n✅ Group index: {index}\n")
 
 
+def _handle_tfce(config_file: str, args) -> bool:
+    """Group TFCE on the first-level results (pure Python, no container). Returns True on success."""
+    from lib.group_tfce import TfceError, run_group_tfce
+
+    config = load_config(config_file)
+    subjects = config.SUBJECTS or discover_subjects(config)
+    try:
+        run_group_tfce(config.DERIVATIVES_DIR, subjects, n_perm=args.n_perm)
+    except TfceError as exc:
+        print(f"\n❌ TFCE: {exc}\n")
+        return False
+    print("\n✅ TFCE finished; open 'View results' in the GUI.\n")
+    return True
+
+
 def _handle_bms(config_file: str, args) -> bool:
     """Run Bayesian Model Selection across the models in --models-dir or --models.
 
@@ -463,16 +481,18 @@ def main():
     # already-estimated models across a --models-dir, not a single model).
     run_report = 'report' in args.action
     run_bms_action = 'bms' in args.action
-    args.action = [a for a in args.action if a not in ('report', 'bms')]
+    run_tfce = 'tfce' in args.action
+    args.action = [a for a in args.action if a not in ('report', 'bms', 'tfce')]
 
-    if not args.action and (run_report or run_bms_action):
+    if not args.action and (run_report or run_bms_action or run_tfce):
         # No smooth/stats/dataset requested: skip the pipeline entirely.
         bms_ok = True
         if run_bms_action:
             bms_ok = _handle_bms(config_file, args)
         if run_report:
             _handle_report(config_file, args)
-        sys.exit(0 if bms_ok else 1)
+        tfce_ok = _handle_tfce(config_file, args) if run_tfce else True
+        sys.exit(0 if (bms_ok and tfce_ok) else 1)
 
     # Build pipeline options
     options = PipelineOptions(
@@ -549,7 +569,10 @@ def main():
         if run_report:
             _handle_report(config_file, args, processed_subjects=result.subjects_processed)
 
-        sys.exit(0 if (result.success and bms_ok) else 1)
+        # A group test over a run with failed subjects would silently use stale or missing results.
+        tfce_ok = _handle_tfce(config_file, args) if run_tfce and result.success else True
+
+        sys.exit(0 if (result.success and bms_ok and tfce_ok) else 1)
         
     except KeyboardInterrupt:
         print("\n\n🛑 Process interrupted by user")

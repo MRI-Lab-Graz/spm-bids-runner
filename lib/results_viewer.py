@@ -6,6 +6,7 @@ SPM's own Results table, and there are no cluster-level p values.
 """
 import base64
 import io
+import json
 import math
 import re
 import threading
@@ -56,9 +57,11 @@ def fwe_threshold(alpha: float, df: float, resels, voxels: float) -> float:
 
 
 def find_analyses(derivatives: Path) -> list:
-    """Folders below <derivatives>/bidspm-stats that hold an SPM.mat, as paths relative to <derivatives>."""
+    """Folders below <derivatives>/bidspm-stats that hold an SPM.mat or a TFCE result, relative to <derivatives>."""
     root = Path(derivatives) / "bidspm-stats"
-    return sorted(p.parent.relative_to(derivatives).as_posix() for p in root.rglob("SPM.mat"))
+    found = {p.parent.relative_to(derivatives).as_posix()
+             for pattern in ("SPM.mat", "tfce.json") for p in root.rglob(pattern)}
+    return sorted(found, key=lambda a: ("/derivatives/" in a, a))  # single subjects first, group results after
 
 
 def _spm(analysis_dir: Path):
@@ -74,11 +77,22 @@ def _t_contrasts(spm) -> dict:
             for i, c in enumerate(_ensure_list(getattr(spm, "xCon", None)), start=1) if str(c.STAT) == "T"}
 
 
+def _tfce_info(analysis_dir: Path):
+    """The tfce.json of a group TFCE folder (lib/group_tfce.py), or None for an SPM analysis."""
+    path = Path(analysis_dir) / "tfce.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
 def list_contrasts(analysis_dir: Path) -> list:
+    info = _tfce_info(analysis_dir)
+    if info:
+        return [{"index": 1, "name": str(info["contrast"])}]
     return [{"index": i, "name": name} for i, (name, _) in _t_contrasts(_spm(analysis_dir)).items()]
 
 
 def design_matrix(analysis_dir: Path):
+    if _tfce_info(analysis_dir):
+        return None
     spm = _spm(analysis_dir)
     with _DRAW:
         return _design_matrix_data_uri(spm)
@@ -131,20 +145,71 @@ def _brain_png(background: np.ndarray, overlay: np.ndarray, zooms, voxel, thresh
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
-def show(analysis_dir: Path, index: int, p: float, k: int, background=None, at=None, correction="none") -> dict:
-    """Threshold T contrast ``index`` at voxel p < ``p`` (``correction``: none or fwe) and cluster size >= ``k``;
-    ``at`` (mm) places the slices."""
-    analysis_dir = Path(analysis_dir)
-    spm = _spm(analysis_dir)
-    contrasts = _t_contrasts(spm)
-    if index not in contrasts:
-        raise ValueError(f"no T contrast number {index}")
+def _check_inputs(p: float, k: int, at) -> None:
     if not (math.isfinite(p) and 0 < p < 1):
         raise ValueError("p must be between 0 and 1")
     if k < 0:
         raise ValueError("the cluster size cannot be negative")
     if at is not None and not all(math.isfinite(v) for v in at):
         raise ValueError("the position must be numbers")
+
+
+def _clusters(img, data, above, k: int, describe):
+    """18-connected clusters of ``above`` with at least ``k`` voxels, strongest peak first; ``describe(voxel)`` adds p."""
+    labels, n = ndimage.label(above, ndimage.generate_binary_structure(3, 2))
+    sizes = np.bincount(labels.ravel(), minlength=n + 1)
+    keep = [i for i in range(1, n + 1) if sizes[i] >= k]
+    clusters = []
+    if keep:
+        for i, voxel in zip(keep, ndimage.maximum_position(np.nan_to_num(data), labels, keep)):
+            x, y, z = (int(round(v)) for v in nib.affines.apply_affine(img.affine, voxel))
+            clusters.append({"voxels": int(sizes[i]), "t": float(data[voxel]), "x": x, "y": y, "z": z, **describe(voxel)})
+        clusters.sort(key=lambda c: -c["t"])
+    return clusters, np.isin(labels, keep)
+
+
+def _picture(img, data, kept, clusters, threshold: float, source, at):
+    """The slices (through ``at``, else the strongest peak, else the middle) and where they are in mm."""
+    if at is None:
+        at = [clusters[0][a] for a in "xyz"] if clusters else nib.affines.apply_affine(img.affine, np.array(data.shape) / 2)
+    voxel = np.clip(np.rint(nib.affines.apply_affine(np.linalg.inv(img.affine), at)), 0, np.array(data.shape) - 1)
+    voxel = tuple(int(v) for v in voxel)
+    overlay = np.where(kept, data, np.nan)
+    vmax = max(clusters[0]["t"] if clusters else 0, threshold + 1)
+    with _DRAW:
+        brain = _brain_png(_on_grid(source, img), overlay, img.header.get_zooms()[:3], voxel, threshold, vmax)
+    return brain, [int(round(v)) for v in nib.affines.apply_affine(img.affine, voxel)]
+
+
+def _show_tfce(analysis_dir: Path, info: dict, p: float, k: int, background, at) -> dict:
+    img = nib.as_closest_canonical(nib.load(analysis_dir / "tmap.nii.gz"))
+    data = img.get_fdata()
+    logp = nib.as_closest_canonical(nib.load(analysis_dir / "logp_tfce.nii.gz")).get_fdata()
+    above = logp > -math.log10(p)
+    clusters, kept = _clusters(img, data, above, k, lambda voxel: {"p": None, "p_fwe": float(10 ** -logp[voxel])})
+    lowest = float(data[kept].min()) if kept.any() else 0.0  # TFCE has no single t threshold; colour from the weakest
+    brain, position = _picture(img, data, kept, clusters, max(lowest, 0.0),
+                               background or analysis_dir / "mask.nii.gz", at)
+    return {"name": str(info["contrast"]), "df": len(info["subjects"]) - 1, "correction": "tfce", "t_threshold": None,
+            "n_perm": info["n_perm"], "clusters": clusters, "brain": brain, "at": position,
+            "background": "subject T1" if background else "analysis mask"}
+
+
+def show(analysis_dir: Path, index: int, p: float, k: int, background=None, at=None, correction="none") -> dict:
+    """Threshold T contrast ``index`` at voxel p < ``p`` (``correction``: none or fwe) and cluster size >= ``k``;
+    ``at`` (mm) places the slices. A TFCE folder is always thresholded on its TFCE FWE p."""
+    analysis_dir = Path(analysis_dir)
+    info = _tfce_info(analysis_dir)
+    if info:
+        if index != 1:
+            raise ValueError(f"no contrast number {index}")
+        _check_inputs(p, k, at)
+        return _show_tfce(analysis_dir, info, p, k, background, at)
+    spm = _spm(analysis_dir)
+    contrasts = _t_contrasts(spm)
+    if index not in contrasts:
+        raise ValueError(f"no T contrast number {index}")
+    _check_inputs(p, k, at)
     if correction not in ("none", "fwe"):
         raise ValueError("correction must be none or fwe")
     name, filename = contrasts[index]
@@ -157,28 +222,12 @@ def show(analysis_dir: Path, index: int, p: float, k: int, background=None, at=N
 
     img = nib.as_closest_canonical(nib.load(analysis_dir / filename))
     data = img.get_fdata()
-    above = np.nan_to_num(data) > threshold
-    labels, n = ndimage.label(above, ndimage.generate_binary_structure(3, 2))
-    sizes = np.bincount(labels.ravel(), minlength=n + 1)
-    keep = [i for i in range(1, n + 1) if sizes[i] >= k]
-    clusters = []
-    if keep:
-        for i, voxel in zip(keep, ndimage.maximum_position(np.nan_to_num(data), labels, keep)):
-            x, y, z = (int(round(v)) for v in nib.affines.apply_affine(img.affine, voxel))
-            peak = float(data[voxel])
-            clusters.append({"voxels": int(sizes[i]), "t": peak, "p": float(tdist.sf(peak, df)), "x": x, "y": y, "z": z,
-                             "p_fwe": fwe_p(peak, df, resels, voxels) if resels else None})
-        clusters.sort(key=lambda c: -c["t"])
 
-    if at is None:
-        at = [clusters[0][a] for a in "xyz"] if clusters else nib.affines.apply_affine(img.affine, np.array(data.shape) / 2)
-    voxel = np.clip(np.rint(nib.affines.apply_affine(np.linalg.inv(img.affine), at)), 0, np.array(data.shape) - 1)
-    voxel = tuple(int(v) for v in voxel)
-    source = background if background else analysis_dir / "mask.nii"
-    overlay = np.where(np.isin(labels, keep), data, np.nan)
-    vmax = max(clusters[0]["t"] if clusters else 0, threshold + 1)
-    with _DRAW:
-        brain = _brain_png(_on_grid(source, img), overlay, img.header.get_zooms()[:3], voxel, threshold, vmax)
-    return {"name": name, "df": df, "correction": correction, "t_threshold": threshold, "clusters": clusters, "brain": brain,
-            "at": [int(round(v)) for v in nib.affines.apply_affine(img.affine, voxel)],
-            "background": "subject T1" if background else "analysis mask"}
+    def describe(voxel):
+        peak = float(data[voxel])
+        return {"p": float(tdist.sf(peak, df)), "p_fwe": fwe_p(peak, df, resels, voxels) if resels else None}
+
+    clusters, kept = _clusters(img, data, np.nan_to_num(data) > threshold, k, describe)
+    brain, position = _picture(img, data, kept, clusters, threshold, background or analysis_dir / "mask.nii", at)
+    return {"name": name, "df": df, "correction": correction, "t_threshold": threshold, "clusters": clusters,
+            "brain": brain, "at": position, "background": "subject T1" if background else "analysis mask"}

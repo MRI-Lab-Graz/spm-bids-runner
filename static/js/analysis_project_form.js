@@ -18,6 +18,7 @@ function getFullFormData() {
         pilot: document.getElementById('pilot').checked,
         force: document.getElementById('force').checked,
         run_results: document.getElementById('run_results').checked,
+        n_perm: Number(document.getElementById('n_perm').value),
         estimation_engine: document.getElementById('estimation_engine').value,
         skip_validation: document.getElementById('skip_validation').checked,
         stats_workers: Number(document.getElementById('stats_workers')?.value) || 2,

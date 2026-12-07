@@ -20,6 +20,7 @@
                 <select id="res-correction" class="form-select form-select-sm">
                     <option value="none">None (uncorrected)</option>
                     <option value="fwe">FWE (family-wise error)</option>
+                    <option value="tfce" hidden>TFCE (FWE)</option>
                 </select></div>
             <div class="col-6 col-lg-1"><label class="form-label small mb-0" for="res-p">Voxel p &lt;</label>
                 <input id="res-p" class="form-control form-control-sm" type="number" step="any" min="0" max="1" value="0.001"></div>
@@ -37,7 +38,7 @@
             </div>
             <div class="card card-body mt-3">
                 <table id="res-table" class="table table-sm align-middle mb-1">
-                    <thead><tr><th>Peak x, y, z (mm)</th><th>t</th><th>p (uncorrected)</th><th>p (FWE)</th><th>Cluster size (voxels)</th></tr></thead>
+                    <thead><tr><th>Peak x, y, z (mm)</th><th>t</th><th>p (uncorrected)</th><th id="res-p-fwe">p (FWE)</th><th>Cluster size (voxels)</th></tr></thead>
                     <tbody></tbody>
                 </table>
                 <div class="small text-muted">One peak per cluster. Click a position to move the slices there. "Uncorrected" ignores
@@ -45,7 +46,7 @@
             </div>
         </div>
         <div class="col-xl-5">
-            <div class="card card-body"><img id="res-design" class="img-fluid" alt="Design matrix"></div>
+            <div class="card card-body" id="res-design-card"><img id="res-design" class="img-fluid" alt="Design matrix"></div>
         </div>
     </div>
 </div>
@@ -82,7 +83,7 @@ document.addEventListener('DOMContentLoaded', function () {
         button.textContent = `${cluster.x}, ${cluster.y}, ${cluster.z}`;
         button.addEventListener('click', () => showMap(cluster));
         const fwe = cluster.p_fwe === null ? '-' : cluster.p_fwe < 0.001 ? cluster.p_fwe.toExponential(1) : cluster.p_fwe.toFixed(3);
-        [button, cluster.t.toFixed(2), cluster.p.toExponential(1), fwe, cluster.voxels].forEach((value) => {
+        [button, cluster.t.toFixed(2), cluster.p === null ? '-' : cluster.p.toExponential(1), fwe, cluster.voxels].forEach((value) => {
             const td = document.createElement('td');
             td.append(value);
             tr.append(td);
@@ -100,7 +101,10 @@ document.addEventListener('DOMContentLoaded', function () {
             showError('');
             $('res-brain').src = data.brain;
             $('res-at').textContent = data.at.join(', ');
-            $('res-info').textContent = `t > ${data.t_threshold.toFixed(2)} (df ${Math.round(data.df)}, ${data.correction === 'fwe' ? 'FWE-corrected' : 'uncorrected'}), background: ${data.background}.`;
+            const how = data.correction === 'tfce'
+                ? `TFCE, corrected for all voxels, ${data.n_perm} permutations, ${data.df + 1} subjects`
+                : `t > ${data.t_threshold.toFixed(2)} (df ${Math.round(data.df)}, ${data.correction === 'fwe' ? 'FWE-corrected' : 'uncorrected'})`;
+            $('res-info').textContent = `${how}, background: ${data.background}.`;
             const rows = data.clusters.map(row);
             if (!rows.length) {
                 const tr = document.createElement('tr');
@@ -118,13 +122,27 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
+    // A TFCE folder has one way to threshold and no design matrix.
+    function setMode(tfce) {
+        const select = $('res-correction');
+        if (tfce !== (select.value === 'tfce')) {
+            select.value = tfce ? 'tfce' : 'none';
+            $('res-p').value = tfce ? '0.05' : '0.001';
+            $('res-k').value = tfce ? '0' : '10';
+        }
+        select.disabled = tfce;
+        $('res-design-card').hidden = tfce;
+        $('res-p-fwe').textContent = tfce ? 'p (TFCE)' : 'p (FWE)';
+    }
+
     async function loadAnalysis() {
         newest++;
         clearMap();
         $('res-design').removeAttribute('src');
         try {
             const data = await get('analysis', {analysis: $('res-analysis').value});
-            $('res-design').src = data.design || '';
+            setMode(data.tfce);
+            if (data.design) $('res-design').src = data.design;
             $('res-contrast').replaceChildren(...data.contrasts.map((c) => new Option(c.name, c.index)));
             // the combined-runs contrasts are listed after the per-run ones; start on one of those
             const combined = data.contrasts.find((c) => !/_run-/.test(c.name));
