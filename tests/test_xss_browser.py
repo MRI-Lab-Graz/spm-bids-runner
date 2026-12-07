@@ -190,11 +190,12 @@ class TestHostileTextIsInert(unittest.TestCase):
         go_to_stage(page, "model")
         page.wait_for_function("typeof modelEditorDraft === 'object' && modelEditorDraft !== null")
         page.click("#btn-open-contrast-builder")
-        page.wait_for_selector("#cb-condition-pool .cb-condition-chip")
-        page.fill("#cb-custom-condition", f"trial_type.{IMG}")
-        page.click("#cb-add-custom-btn")
-        chips = self.texts(page, "#cb-condition-pool .cb-condition-chip")
-        self.assertTrue(any(IMG in c for c in chips), chips)
+        page.wait_for_selector("#cb-contrast-list .ct-row")
+        self.assertIn(f"trial_type.{IMG}", self.texts(page, "#cb-contrast-list th"))
+        self.assertEqual(page.input_value("#cb-contrast-list .ct-name"), SVG)
+        page.fill("#cb-contrast-list .ct-name", IMG)  # refused (not letters/digits/_), and named in the status
+        page.click("#cb-apply-btn")
+        self.assertIn(IMG, page.inner_text("#cb-status"))
         self.assert_inert(page)
 
     def test_model_hints_panel_shows_server_text_literally(self):

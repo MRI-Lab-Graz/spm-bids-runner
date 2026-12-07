@@ -191,7 +191,6 @@ const { openContrastBuilder } = window.BidspmAnalysisContrastBuilder.createContr
     alertImpl: window.alert.bind(window),
     bootstrapImpl: window.bootstrap,
     getElement: (id) => document.getElementById(id),
-    querySelectorAll: (selector) => document.querySelectorAll(selector),
     nuisanceRegressorRx: NUISANCE_REGRESSOR_RX,
     getModelDraft: () => modelEditorDraft,
     setModelDraft: (draft) => {

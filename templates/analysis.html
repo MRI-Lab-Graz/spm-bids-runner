@@ -166,7 +166,7 @@
                                     <i class="fas fa-plus me-1"></i> Create Model
                                 </button>
                                 <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-open-contrast-builder">
-                                    <i class="fas fa-puzzle-piece me-1"></i> Contrast Builder
+                                    <i class="fas fa-table me-1"></i> Contrasts
                                 </button>
                                 <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-open-transformer-builder" onclick="openTransformerBuilder()">
                                     <i class="fas fa-wand-magic-sparkles me-1"></i> Transformer Builder
@@ -584,16 +584,14 @@
     </div>
 </div>
 
-<!-- ===== Contrast Builder Modal ===== -->
+<!-- ===== Contrasts Modal (static/js/analysis_contrast_builder.js) ===== -->
 <div class="modal fade" id="contrastBuilderModal" tabindex="-1" aria-labelledby="contrastBuilderModalLabel">
     <div class="modal-dialog modal-xl modal-dialog-scrollable" style="max-width:1120px;">
         <div class="modal-content cb-modal-content">
             <div class="modal-header cb-modal-header">
                 <div class="d-flex flex-column">
-                    <h5 class="modal-title mb-0" id="contrastBuilderModalLabel">
-                        <i class="fas fa-puzzle-piece me-2"></i>Contrast Builder
-                    </h5>
-                    <small class="text-muted mt-1">Drag conditions onto contrasts · set weights · build your design</small>
+                    <h5 class="modal-title mb-0" id="contrastBuilderModalLabel">Contrasts</h5>
+                    <small class="text-muted mt-1">One row per contrast · an empty cell is 0 · weights like 1, -0.5 or 1/3</small>
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
@@ -605,70 +603,8 @@
                 <div id="cb-no-nodes-msg" class="text-muted small d-none">No nodes in model – add a node first.</div>
             </div>
 
-            <div class="modal-body cb-modal-body d-flex gap-0 p-0" style="min-height:520px;">
-
-                <!-- ── Left panel: available conditions ── -->
-                <aside class="cb-left-panel p-3 d-flex flex-column gap-3">
-                    <div>
-                        <div class="d-flex align-items-center justify-content-between mb-1">
-                            <span class="x-small fw-bold text-uppercase text-muted">Available Conditions</span>
-                            <span class="x-small text-muted">drag onto a contrast →</span>
-                        </div>
-                        <div id="cb-condition-pool" class="cb-condition-pool"></div>
-                    </div>
-
-                    <div class="cb-divider"></div>
-
-                    <div>
-                        <div class="x-small fw-bold text-uppercase text-muted mb-1">Add Custom Condition</div>
-                        <div class="input-group input-group-sm">
-                            <input type="text" id="cb-custom-condition" class="form-control" placeholder="e.g. trial_type.new">
-                            <button class="btn btn-outline-secondary" id="cb-add-custom-btn" type="button">Add</button>
-                        </div>
-                    </div>
-
-                    <div class="cb-divider"></div>
-
-                    <!-- Quick preset templates -->
-                    <div>
-                        <div class="x-small fw-bold text-uppercase text-muted mb-2">Quick Presets</div>
-                        <div class="d-flex flex-column gap-2">
-                            <button class="btn btn-sm btn-outline-primary cb-preset-btn" data-preset="each-vs-rest">
-                                <i class="fas fa-star-of-life me-1 small"></i>Each vs Rest
-                            </button>
-                            <button class="btn btn-sm btn-outline-primary cb-preset-btn" data-preset="each-vs-baseline">
-                                <i class="fas fa-arrow-up me-1 small"></i>Each > Baseline
-                            </button>
-                            <button class="btn btn-sm btn-outline-secondary cb-preset-btn" data-preset="all-active">
-                                <i class="fas fa-layer-group me-1 small"></i>All Active (F-test)
-                            </button>
-                            <button class="btn btn-sm btn-outline-secondary cb-preset-btn" data-preset="clear-all">
-                                <i class="fas fa-trash me-1 small"></i>Clear All Contrasts
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- Legend -->
-                    <div class="mt-auto">
-                        <div class="cb-legend">
-                            <div class="cb-legend-row"><span class="cb-weight-badge cb-w-pos">+1</span> <span>positive / active</span></div>
-                            <div class="cb-legend-row"><span class="cb-weight-badge cb-w-neg">-1</span> <span>negative / baseline</span></div>
-                            <div class="cb-legend-row"><span class="cb-weight-badge cb-w-zero">0</span> <span>not contrasted</span></div>
-                        </div>
-                    </div>
-                </aside>
-
-                <!-- ── Right panel: contrast list ── -->
-                <main class="cb-right-panel p-3 d-flex flex-column gap-3 flex-grow-1">
-
-                    <div id="cb-contrast-list" class="d-flex flex-column gap-3"></div>
-
-                    <button class="btn btn-outline-success btn-sm align-self-start" id="cb-add-contrast-btn">
-                        <i class="fas fa-plus me-1"></i>Add Contrast
-                    </button>
-
-                    <div id="cb-equation-preview" class="cb-equation-preview d-none"></div>
-                </main>
+            <div class="modal-body p-3">
+                <div id="cb-contrast-list"></div>
             </div>
 
             <div class="modal-footer cb-modal-footer d-flex justify-content-between">
@@ -683,17 +619,18 @@
         </div>
     </div>
 </div>
-<!-- ===== /Contrast Builder Modal ===== -->
+<!-- ===== /Contrasts Modal ===== -->
 
 {% endblock %}
 
 {% block styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/analysis.css', v=static_version('css/analysis.css')) }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/stages.css', v=static_version('css/stages.css')) }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/contrast_table.css', v=static_version('css/contrast_table.css')) }}">
 {% endblock %}
 
 {% block scripts %}
-{% for name in ['analysis_model_schema', 'transformer_model_x_domains', 'analysis_model_mutations', 'analysis_model_presets', 'analysis_model_hints', 'browse_breadcrumb', 'analysis_browser', 'analysis_contrast_builder', 'analysis_preview_validation', 'analysis_node_panels', 'transformer_builder_path_utils', 'model_editor_launch', 'model_editor_transformer_payload', 'analysis_nuisance_picker', 'analysis_json_editor', 'analysis_participants_modal', 'analysis_coverage_modal'] %}
+{% for name in ['analysis_model_schema', 'transformer_model_x_domains', 'analysis_model_mutations', 'analysis_model_presets', 'analysis_model_hints', 'browse_breadcrumb', 'analysis_browser', 'contrast_table', 'analysis_contrast_builder', 'analysis_preview_validation', 'analysis_node_panels', 'transformer_builder_path_utils', 'model_editor_launch', 'model_editor_transformer_payload', 'analysis_nuisance_picker', 'analysis_json_editor', 'analysis_participants_modal', 'analysis_coverage_modal'] %}
 <script src="{{ url_for('static', filename='js/' ~ name ~ '.js', v=static_version('js/' ~ name ~ '.js')) }}"></script>
 {% endfor %}
 <script>
