@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from lib.transform_preview import apply_steps, read_columns
+from lib.transform_preview import apply_steps, condition_counts, read_columns
 
 FIX = Path(__file__).parent / "fixtures" / "transform_parity"
 CASES = json.loads((FIX / "cases.json").read_text())
@@ -195,3 +195,93 @@ def test_full_width_digits_are_not_numbers(tmp_path):
     cols = {"onset": [1.0], "duration": [1.0], "rt": [0.3]}
     out, unknown, warnings = apply_steps(cols, [{"Name": "Filter", "Input": ["rt"], "Query": "rt>０.2"}])
     assert "rt" in unknown and warnings
+
+
+RUN1 = ("onset\tduration\ttrial_type\taccuracy\tresponse_time\n1\t1\tcongruent\tcorrect\t0.25\n"
+        "3\t1\tcongruent\tcorrect\t0.3\n5\t1\tcongruent\tincorrect\t0.4\n7\t1\tincongruent\tcorrect\t0.5\n")
+RUN2 = ("onset\tduration\ttrial_type\taccuracy\tresponse_time\n1\t1\tcongruent\tcorrect\t0.1\n"
+        "3\t1\tincongruent\tcorrect\t0.5\n")
+CHAIN = [{"Name": "Filter", "Input": ["trial_type"], "Query": "trial_type==congruent", "Output": ["con"]},
+         {"Name": "Filter", "Input": ["con"], "Query": "accuracy==correct", "Output": ["con_ok"]},
+         {"Name": "Filter", "Input": ["con_ok"], "Query": "response_time>0.2", "Output": ["con_fast"]}]
+
+
+def two_runs(tmp_path, *contents):
+    func = tmp_path / "sub-01" / "func"
+    func.mkdir(parents=True)
+    names = []
+    for i, text in enumerate(contents or (RUN1, RUN2), 1):
+        names.append(f"sub-01_task-x_run-{i}_events.tsv")
+        (func / names[-1]).write_text(text)
+    return tmp_path, names
+
+
+def by_ref(result):
+    return {c["ref"]: c for c in result["conditions"]}
+
+
+def test_condition_counts_of_a_chain(tmp_path):
+    bids, names = two_runs(tmp_path)
+    res = condition_counts(bids, "x", CHAIN)
+    assert res["runs"] == 2
+    c = by_ref(res)
+    assert set(c) == {"trial_type.congruent", "trial_type.incongruent", "con.congruent", "con_ok.congruent", "con_fast.congruent"}
+    assert c["con_fast.congruent"] == {"ref": "con_fast.congruent", "total": 2, "min": 0, "max": 2, "zero_runs": 1,
+                                       "zero_examples": [names[1]], "default": True}
+    assert not c["con.congruent"]["default"] and not c["con_ok.congruent"]["default"]
+    assert not c["trial_type.congruent"]["default"] and c["trial_type.incongruent"]["default"]
+    assert c["trial_type.congruent"]["total"] == 4 and c["con_ok.congruent"]["total"] == 3
+
+
+def test_condition_counts_without_instructions(tmp_path):
+    bids, _ = two_runs(tmp_path)
+    c = by_ref(condition_counts(bids, "x", []))
+    assert set(c) == {"trial_type.congruent", "trial_type.incongruent"} and all(v["default"] for v in c.values())
+    assert c["trial_type.incongruent"]["min"] == 1 and c["trial_type.incongruent"]["zero_runs"] == 0
+
+
+def test_step_leaving_no_trials_warns(tmp_path):
+    bids, _ = two_runs(tmp_path)
+    res = condition_counts(bids, "x", [{"Name": "Filter", "Input": ["trial_type"], "Query": "trial_type==Congruent", "Output": ["c"]}])
+    assert any("leaves no trials" in w and "step 1" in w for w in res["warnings"])
+
+
+def test_factor_columns_are_bare_refs(tmp_path):
+    bids, _ = two_runs(tmp_path)
+    c = by_ref(condition_counts(bids, "x", [{"Name": "Factor", "Input": ["accuracy"]}]))
+    assert c["accuracy_correct"]["total"] == 5 and c["accuracy_correct"]["default"]
+    assert not c["trial_type.congruent"]["default"]
+
+
+def test_unreadable_file_and_unknown_column_warn(tmp_path):
+    bids, names = two_runs(tmp_path, RUN1, RUN2, "onset\tduration\ttrial_type\n1\t1\ta#b\n")
+    steps = [{"Name": "Threshold", "Input": ["response_time"], "Output": ["rt_t"]},
+             {"Name": "Filter", "Input": ["trial_type"], "Query": "rt_t==1", "Output": ["t"]}]
+    res = condition_counts(bids, "x", steps)
+    assert res["runs"] == 2
+    assert any(names[2] in w and "not counted" in w for w in res["warnings"])
+    assert not any(r.startswith(("t.", "rt_t")) for r in by_ref(res))
+    threshold = [w for w in res["warnings"] if w.startswith("step 1 (Threshold)")]
+    assert len(threshold) == 1 and "2 files" in threshold[0]
+
+
+def test_root_events_only_when_no_subject_events(tmp_path):
+    (tmp_path / "sub-01" / "func").mkdir(parents=True)
+    (tmp_path / "sub-01" / "func" / "sub-01_task-x_bold.nii.gz").write_text("")
+    (tmp_path / "task-x_events.tsv").write_text(RUN2)
+    assert condition_counts(tmp_path, "x", [])["runs"] == 1
+
+
+def test_task_without_events_says_so(tmp_path):
+    (tmp_path / "sub-01" / "func").mkdir(parents=True)
+    (tmp_path / "sub-01" / "func" / "sub-01_task-x_bold.nii.gz").write_text("")
+    res = condition_counts(tmp_path, "x", [])
+    assert res["runs"] == 0 and res["conditions"] == [] and "no events files" in res["warnings"][0]
+
+
+def test_factor_unknown_in_one_file_is_not_counted_in_others(tmp_path):
+    run2 = RUN2.replace("response_time\n", "response_time\tflag\n").replace("\n1\t", "\n1\t").replace("0.1\n", "0.1\tok\n").replace("0.5\n", "0.5\tok\n")
+    bids, _ = two_runs(tmp_path, RUN1, run2)  # flag only in run 2: the query is unknown there, a no-op in run 1
+    steps = [{"Name": "Filter", "Input": ["accuracy"], "Query": "flag==[[:lower:]]+"}, {"Name": "Factor", "Input": ["accuracy"]}]
+    res = condition_counts(bids, "x", steps)
+    assert not any(r.startswith("accuracy_") for r in by_ref(res)), by_ref(res)

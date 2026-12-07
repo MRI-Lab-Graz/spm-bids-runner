@@ -6,11 +6,16 @@ would fail on, makes the affected columns unknown: a wrong trial count is worse 
 
 Column values: str, float (a number), None (bidspm's NaN: n/a or filtered out) or bool (Factor output).
 """
+import csv
+import fnmatch
+import glob
 import math
 import re
 import warnings as _warnings
 from itertools import product
+from pathlib import Path
 
+from lib.model_wizard import bids_tasks, func_files
 from lib.tsv import duplicates, read_tsv
 
 _NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?|[+-]?inf", re.I | re.A)  # what str2double reads, minus complex
@@ -30,6 +35,76 @@ _BIDSPM_STEPS = {"add", "divide", "multiply", "power", "subtract", "and", "or", 
 _ROWS_OR_NAMES_CHANGE = {"assign", "mergeidenticalrows", "split"}  # not reproduced, and may touch every column
 _FAIL_WITHOUT_COLUMNS = {"add", "subtract", "multiply", "divide", "power", "and", "or", "not", "sum", "product",
                          "constant", "split"}  # checked in the image: these error with neither Input nor Output
+
+
+MAX_FILES = 300
+
+
+def condition_counts(bids_dir, task, instructions):
+    """Every condition the steps leave (trial_type.* and the values of the columns steps write; a true/false Factor
+    column is a bare ref) with its trials per events file, and whether the wizard ticks it by default."""
+    root = Path(bids_dir)
+    if task not in bids_tasks(root):  # also keeps the file names below inside the dataset
+        raise ValueError(f"task not found: {task}")
+    pattern = f"*task-{glob.escape(task)}_*events.tsv"
+    files = sorted(p for p in func_files(root) if fnmatch.fnmatchcase(p.name, pattern))
+    files = files or [p for p in [root / f"task-{task}_events.tsv"] if p.is_file()]
+    warnings, notes, unknown, runs = [] if files else [f"no events files for task {task}"], {}, set(), []
+    if len(files) > MAX_FILES:
+        warnings.append(f"only the first {MAX_FILES} of {len(files)} events files are counted")
+    for path in files[:MAX_FILES]:
+        try:
+            out, unk, ws = apply_steps(read_columns(path), instructions)
+        except (OSError, UnicodeError, ValueError, csv.Error) as e:
+            warnings.append(f"{path.name} is not counted: {e}")
+            continue
+        for w in ws + [f"{c}: {why}; its conditions are not counted" for c, why in unk.items()]:
+            notes.setdefault(w, []).append(path.name)
+        unknown |= set(unk)
+        runs.append((path.name, out))
+    warnings += [f"{w} ({len(f)} files, e.g. {f[0]})" if len(f) > 1 else f"{w} ({f[0]})" for w, f in notes.items()]
+
+    steps = [(n, str(s.get("Name", "")), _names(s.get("Input")), [_coerce(o) for o in _names(s.get("Output"))])
+             for n, s in enumerate(instructions, 1)]
+    writers, not_final = {}, set()  # written column -> the last step writing it; columns a later step turns into others
+    for n, name, inputs, outputs in steps:
+        not_final |= {c for c in inputs if name.lower() == "factor" or set(outputs) - {c}}
+        if name.lower() in ("filter", "replace", "copy", "concatenate"):
+            written = outputs or inputs
+            writers.update((c, (n, name)) for c in written)
+            not_final -= set(written)
+
+    rows, numeric, order = {}, set(), ["trial_type", *writers]  # ref -> {file: [row]}
+    for fname, out in runs:
+        for col, values in out.items():
+            if col in unknown or any(fnmatch.fnmatchcase(col, u) for u in unknown if u.endswith("_*")) \
+                    or not (col in order or any(type(v) is bool for v in values)):
+                continue
+            for r, v in enumerate(values):
+                if v is True or type(v) is str:
+                    rows.setdefault(col if v is True else f"{col}.{v}", {}).setdefault(fname, []).append(r)
+                elif _is_number(v):
+                    numeric.add(col)
+    for c in sorted(numeric):
+        warnings.append(f"{c} holds numbers; its values are not offered as conditions")
+    for c, (n, name) in writers.items():
+        if c not in unknown and c not in numeric and any(c in out for _, out in runs) \
+                and not any(r == c or r.startswith(c + ".") for r in rows):
+            warnings.append(f"step {n} ({name}) leaves no trials in {c}")
+
+    def col(ref):
+        return ref.split(".", 1)[0]
+    final = {r for r in rows if col(r) != "trial_type" and col(r) not in not_final}
+    taken = {(f, i) for r in final for f, rs in rows[r].items() for i in rs}
+    conditions = []
+    for ref in sorted(rows, key=lambda r: (order.index(col(r)) if col(r) in order else len(order), r)):
+        counts = [len(rows[ref].get(f, [])) for f, _ in runs]
+        zero = [f for f, _ in runs if f not in rows[ref]]
+        default = (ref in final or col(ref) == "trial_type" and
+                   not any((f, i) in taken for f, rs in rows[ref].items() for i in rs))
+        conditions.append({"ref": ref, "total": sum(counts), "min": min(counts), "max": max(counts),
+                           "zero_runs": len(zero), "zero_examples": zero[:5], "default": default})
+    return {"runs": len(runs), "conditions": conditions, "warnings": warnings}
 
 
 def read_columns(path):

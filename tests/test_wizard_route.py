@@ -300,3 +300,26 @@ def test_a_contrast_error_returns_the_design_columns(tmp_path):
                                      "choices": choices(exclude=["b"], contrasts={"auto": False, "rows": [row]})})
     assert res.status_code == 400 and res.get_json()["error"].startswith("contrast ")
     assert res.get_json()["columns"] == ["trial_type.a"]
+
+
+def test_transform_conditions_route(tmp_path):
+    p = paths(tmp_path)
+    steps = [{"Name": "Filter", "Input": ["trial_type"], "Query": "trial_type==a", "Output": ["only_a"]}]
+    res = post("/api/transform/conditions", {"bids_dir": p["bids_dir"], "task": "x", "instructions": steps})
+    assert res.status_code == 200
+    body = res.get_json()
+    assert body["runs"] == 1 and body["warnings"] == []
+    assert {c["ref"]: c["default"] for c in body["conditions"]} == {"trial_type.a": False, "trial_type.b": True, "only_a.a": True}
+
+
+@pytest.mark.parametrize("instructions", [None, "x", [1], [{"Name": "Filter"}, []]])
+def test_transform_conditions_bad_instructions_is_400(tmp_path, instructions):
+    res = post("/api/transform/conditions", {"bids_dir": paths(tmp_path)["bids_dir"], "task": "x", "instructions": instructions})
+    assert res.status_code == 400
+
+
+def test_transform_conditions_missing_folder_or_task(tmp_path):
+    assert post("/api/transform/conditions", {"bids_dir": str(tmp_path / "nope"), "task": "x", "instructions": []}).status_code == 404
+    bids = paths(tmp_path)["bids_dir"]
+    for task in ("nope", "../x", None):
+        assert post("/api/transform/conditions", {"bids_dir": bids, "task": task, "instructions": []}).status_code == 400
