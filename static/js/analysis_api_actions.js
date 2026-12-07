@@ -272,13 +272,32 @@ async function openModelEditor(options = {}) {
 }
 
 // ---- conditions the applied transformer makes: listed with trial counts, ticked ones added to the Run nodes ----
+// The list is for one apply: a newer call (another apply, another model) makes an older response stale, and Add refuses
+// when the task or the Run nodes' steps changed since the count.
+let newConditionsSeq = 0;
+let newConditionsCountedFor = null;
+
+function newConditionsKey(instructions) {
+    return JSON.stringify([[].concat(modelEditorDraft?.Input?.task ?? [])[0], runNodes().map(() => instructions)]);
+}
+
+function currentConditionsKey() {
+    return JSON.stringify([[].concat(modelEditorDraft?.Input?.task ?? [])[0], runNodes().map(node => node.Transformations?.Instructions ?? [])]);
+}
+
 async function showNewConditions(result) {
+    const seq = ++newConditionsSeq;
     const panel = document.getElementById('new-conditions-panel');
     const status = document.getElementById('new-conditions-status');
+    const button = document.getElementById('btn-add-new-conditions');
+    document.getElementById('new-conditions').replaceChildren();
+    button.disabled = true;
+    newConditionsCountedFor = null;
     panel.hidden = !result;
     status.textContent = '';
     if (!result) return;
     const tasks = [].concat(modelEditorDraft?.Input?.task ?? []);
+    const key = newConditionsKey(result.instructions);
     let res, data;
     try {
         res = await fetch('/api/transform/conditions', {
@@ -289,6 +308,7 @@ async function showNewConditions(result) {
     } catch (e) {
         data = {error: e.message};
     }
+    if (seq !== newConditionsSeq) return;
     if (!res?.ok) {
         status.textContent = `The conditions could not be counted: ${data?.error || `HTTP ${res?.status}`}`;
         return;
@@ -299,6 +319,8 @@ async function showNewConditions(result) {
     const inX = new Set(runNodes().flatMap(node => node.Model?.X ?? []));
     const ticks = Object.fromEntries(counts.conditions.filter(c => inX.has(c.ref)).map(c => [c.ref, true]));
     ConditionList.render(document.getElementById('new-conditions'), counts, ticks, () => {});
+    newConditionsCountedFor = key;
+    button.disabled = false;
 }
 
 function runNodes() {
@@ -309,6 +331,10 @@ function runNodes() {
 // an old regressor is the user's edit in the design-matrix panel. Refused when two regressors would share an SPM name.
 function addNewConditionsToModel() {
     const status = document.getElementById('new-conditions-status');
+    if (newConditionsCountedFor !== currentConditionsKey()) {
+        status.textContent = 'The task or the transformer steps changed since the conditions were counted; apply the Transformer Builder again.';
+        return;
+    }
     const ticked = [...document.querySelectorAll('#new-conditions input:checked')].map(box => box.value);
     const spmName = (ref) => ref.slice(ref.indexOf('.') + 1);  // the part after the first "." (lib/model_wizard.py)
     for (const node of runNodes()) {

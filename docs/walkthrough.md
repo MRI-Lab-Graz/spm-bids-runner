@@ -71,9 +71,13 @@ modelled; that is intended. To filter further, add another `Filter` on `valid_it
 the events file again: a query on `valid_item` itself makes bidspm fail.
 
 **Step 3, regressors.** Every condition the events give after the step is listed with its trial count (in total and per
-run). Tick `valid_item.item`, `trial_type.rating` and `trial_type.verbal_response`; leave `fixation` (baseline),
-`button_press` (zero duration) and the other conditions unticked. Ticking both `trial_type.item` and `valid_item.item` is
-refused: SPM would call both `item`.
+run). The `Filter` keeps the valid rows of every condition, so the list is `trial_type.button_press`, `trial_type.fixation`,
+`trial_type.item`, `trial_type.rating`, `trial_type.verbal_response`, `valid_item.item`, `valid_item.rating` and
+`valid_item.verbal_response`. Ticked at first: `button_press`, `fixation` and the three `valid_item.*` ones. Untick
+`trial_type.button_press` (zero duration), `trial_type.fixation` (baseline), `valid_item.rating` and
+`valid_item.verbal_response`, and tick `trial_type.rating` and `trial_type.verbal_response`. That leaves `valid_item.item`,
+`trial_type.rating` and `trial_type.verbal_response`. Ticking both `trial_type.rating` and `valid_item.rating` would be
+refused: SPM would call both `rating`.
 
 **Step 4, nuisance.** Choose a confound preset. The default is `none`; we pick `motion6` (the six realignment parameters from
 fMRIPrep).
