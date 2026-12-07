@@ -122,6 +122,17 @@ class TestTransformerHandoff(unittest.TestCase):
         self.assertEqual(saved["Nodes"][0]["Transformations"]["Instructions"][0]["Output"], "cond_out")
         self.assertEqual(self.errors, [])
 
+    def test_a_leftover_wizard_payload_is_not_applied_to_the_analysis_model(self):
+        self.open_analysis_editor()
+        self.go_to_builder()
+        ctx = json.loads(self.page.evaluate(f"sessionStorage.getItem('{LAUNCH_KEY}')"))
+        self.open_analysis_editor()  # the payload is checked against this open model
+        self.page.evaluate("([k, v]) => sessionStorage.setItem(k, JSON.stringify(v))", [PENDING_KEY, {
+            "launchId": ctx["launchId"], "returnTo": "wizard", "projectId": self.project_id,
+            "transformations": {"Transformer": "bidspm", "Instructions": [{"Name": "Filter", "Input": ["trial_type"], "Query": "trial_type==a"}]}}])
+        result = self.page.evaluate("consumePendingTransformerPayload(document.getElementById('input-MODELS_FILE').value)")
+        self.assertIsNone(result)
+
     def test_apply_without_instructions_warns_and_stays_on_the_builder(self):
         self.open_analysis_editor()
         self.go_to_builder()
