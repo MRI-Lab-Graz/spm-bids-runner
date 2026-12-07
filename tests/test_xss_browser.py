@@ -198,6 +198,19 @@ class TestHostileTextIsInert(unittest.TestCase):
         self.assertIn(IMG, page.inner_text("#cb-status"))
         self.assert_inert(page)
 
+    def test_conditions_in_the_wizard_regressors_step(self):
+        page = self.open(f"/model-wizard/{self.pid}")
+        page.wait_for_function("wiz.scan || wiz.scanError")
+        page.select_option("#wiz-task", "motor")
+        page.wait_for_function("wiz.scan && wiz.scan.task === 'motor' && wiz.counts && wiz.edit === wiz.built")
+        page.evaluate("wiz.step = 'regressors'; WizardSteps.render()")
+        refs = page.eval_on_selector_all("#wiz-conditions input", "els => els.map(e => e.value)")
+        self.assertEqual(len(refs), 1)
+        self.assertIn("<svg onload=window.__xss=1>", refs[0])
+        self.assertIn(refs[0], page.inner_text("#wiz-conditions"))
+        self.assertEqual(page.locator("#wiz-conditions svg").count(), 0)
+        self.assert_inert(page)
+
     def test_model_hints_panel_shows_server_text_literally(self):
         page = self.open(f"/analysis/{self.pid}")
         page.wait_for_function("window.BidspmAnalysisModelHints !== undefined")

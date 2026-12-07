@@ -34,10 +34,10 @@ quote its fields.
 
 ## What the tool does with it
 
-- The **model wizard** reads the events of all subjects. The `trial_type` values become the conditions you can keep or
-  leave out; the other columns are what recipes work on, for example `split_by_column` splits a condition by
-  `response_validity`, `parametric_modulator` uses a numeric column such as `rt`. See
-  [The BIDS Stats Model](stats-model.md).
+- The **model wizard** reads the events of all subjects. The `trial_type` values become the conditions you can tick
+  as regressors; the other columns are what the **Transformer Builder** works on, for example a `Filter` step that keeps
+  only the rows where `response_validity` is `valid`, and a numeric column such as `rt` can be a parametric modulator.
+  Each condition is listed with its trial count. See [The BIDS Stats Model](stats-model.md).
 - The **readiness check** reads them before a run and reports, per subject:
   - no events file for the task;
   - no `onset` or `duration` column, a duplicate column, or a file that is not UTF-8 text;
@@ -51,5 +51,6 @@ quote its fields.
 - A column you filter on that is `n/a` in every row makes the analysis fail for that subject; the wizard flags such
   columns.
 - Events in milliseconds instead of seconds give a model that fits nothing.
-- A condition name with spaces or other special characters: the recipes that filter, split or merge on a condition allow
-  letters, digits, `_` and `-` only; a column name a recipe uses allows letters, digits and `_` only.
+- A value with special characters in a `Filter` query: bidspm matches text values as anchored regular expressions, so
+  `.`, `(`, `+` and the like are read as a pattern, not as the characters. A column used as a parametric modulator allows
+  letters, digits and `_` only.

@@ -231,6 +231,7 @@ async function openModelEditor(options = {}) {
         }
 
         renderModelAccordionEditor();
+        showNewConditions(pendingTransformerResult?.appliedToTargetNodes ? pendingTransformerResult : null);
 
         // Run heavier hint scans in the background to keep first paint fast.
         Promise.allSettled([
@@ -268,6 +269,104 @@ async function openModelEditor(options = {}) {
         }
         if (pathLabel) pathLabel.textContent = modelPath;
     }
+}
+
+// ---- conditions the applied transformer makes: listed with trial counts, ticked ones added to the Run nodes ----
+// The list is for one apply: a newer call (another apply, another model) makes an older response stale, and Add refuses
+// when the task or the Run nodes' steps changed since the count.
+let newConditionsSeq = 0;
+let newConditionsCountedFor = null;
+
+// The task and each Run node's steps: those being applied (instructions) or those now in the draft.
+function conditionsKey(instructions) {
+    return JSON.stringify([[].concat(modelEditorDraft?.Input?.task ?? [])[0], runNodes().map(node => instructions ?? node.Transformations?.Instructions ?? [])]);
+}
+
+async function showNewConditions(result) {
+    const seq = ++newConditionsSeq;
+    const panel = document.getElementById('new-conditions-panel');
+    const status = document.getElementById('new-conditions-status');
+    const button = document.getElementById('btn-add-new-conditions');
+    document.getElementById('new-conditions').replaceChildren();
+    button.disabled = true;
+    newConditionsCountedFor = null;
+    panel.hidden = !result;
+    status.textContent = '';
+    if (!result) return;
+    const tasks = [].concat(modelEditorDraft?.Input?.task ?? []);
+    const key = conditionsKey(result.instructions);
+    let res, data;
+    try {
+        res = await fetch('/api/transform/conditions', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({bids_dir: document.getElementById('input-BIDS_DIR')?.value?.trim() || '', task: tasks[0], instructions: result.instructions})
+        });
+        data = await res.json();
+    } catch (e) {
+        data = {error: e.message};
+    }
+    if (seq !== newConditionsSeq) return;
+    if (!res?.ok) {
+        status.textContent = `The conditions could not be counted: ${data?.error || `HTTP ${res?.status}`}`;
+        return;
+    }
+    // a ref's column is the part before the first "."; a true/false Factor column is a bare ref. A step without
+    // Output (e.g. a Replace on trial_type) writes its Input in place.
+    const made = new Set([...result.generatedColumns, ...result.instructions.flatMap(s => [].concat(s.Output ?? s.Input ?? []))]);
+    const counts = {...data, conditions: data.conditions.filter(c => made.has(c.ref.split('.', 1)[0]))};
+    const inX = new Set(runNodes().flatMap(node => node.Model?.X ?? []));
+    const ticks = Object.fromEntries(counts.conditions.filter(c => inX.has(c.ref)).map(c => [c.ref, true]));
+    ConditionList.render(document.getElementById('new-conditions'), counts, ticks, () => {});
+    newConditionsCountedFor = key;
+    button.disabled = false;
+}
+
+function runNodes() {
+    return (modelEditorDraft?.Nodes ?? []).filter(node => String(node?.Level || '').toLowerCase() === 'run');
+}
+
+// Adds the ticked refs to Model.X (before the constant 1) and HRF.Variables of each Run node. Removes nothing: dropping
+// an old regressor is the user's edit in the design-matrix panel. Refused when two regressors would share an SPM name.
+function addNewConditionsToModel() {
+    const status = document.getElementById('new-conditions-status');
+    if (newConditionsCountedFor !== conditionsKey()) {
+        status.textContent = 'The task or the transformer steps changed since the conditions were counted; apply the Transformer Builder again.';
+        return;
+    }
+    const ticked = [...document.querySelectorAll('#new-conditions input:checked')].map(box => box.value);
+    const spmName = (ref) => ref.slice(ref.indexOf('.') + 1);  // the part after the first "." (lib/model_wizard.py)
+    for (const node of runNodes()) {
+        const model = node.Model ??= {};
+        const x = model.X ??= [];
+        const adding = ticked.filter(ref => !x.includes(ref));
+        const pattern = x.find(v => typeof v === 'string' && /[*?[]/.test(v));
+        if (adding.length && pattern) {
+            status.textContent = `The design matrix has the pattern '${pattern}', whose SPM names cannot be checked against new conditions; `
+                + 'replace it with the conditions it stands for in the design-matrix panel, then add';
+            return;
+        }
+        const seen = new Map(x.filter(v => typeof v === 'string').map(v => [spmName(v), v]));
+        for (const ref of adding) {
+            const other = seen.get(spmName(ref));
+            if (other) {
+                status.textContent = `'${other}' and '${ref}' would get the same name ('${spmName(ref)}') in SPM; untick one or remove the other from the design matrix, `
+                    + 'or add a Replace step that gives the values of one of them another name';
+                return;
+            }
+            seen.set(spmName(ref), ref);
+        }
+    }
+    for (const node of runNodes()) {
+        const x = node.Model.X;
+        const adding = ticked.filter(ref => !x.includes(ref));
+        const one = x.indexOf(1);
+        x.splice(one < 0 ? x.length : one, 0, ...adding);
+        const hrf = node.Model.HRF ??= {};
+        const vars = hrf.Variables ??= [];
+        vars.push(...ticked.filter(ref => !vars.includes(ref)));
+    }
+    renderModelAccordionEditor();
+    status.textContent = ticked.length ? `In the design matrix: ${ticked.join(', ')}. Save Model to persist it.` : 'Nothing ticked.';
 }
 
 // Indices of the model nodes whose accordion panels are open, most recently opened first.

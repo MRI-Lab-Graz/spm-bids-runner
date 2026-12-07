@@ -12,6 +12,7 @@
     function consumeTransformerPayload(payload, targetModelPath) {
       const model = typeof getModel === 'function' ? getModel() : null;
       if (!payload || !model || typeof model !== 'object') return null;
+      if (payload.returnTo === 'wizard') return null;  // steps for the model wizard, never for this model
 
       const payloadProjectId = String(payload.projectId || '').trim();
       if (payloadProjectId && currentProjectId && payloadProjectId !== currentProjectId) {
@@ -132,7 +133,9 @@
         appliedToTargetNodes: true,
         targetLevels: effectiveTargetLevels,
         tone: 'success',
-        message: `Applied transformer pipeline to ${targetNodes.length} node(s) at level(s): ${levelsText}. Generated variables: ${generatedColumns.length}. Design Matrix was not changed; add generated variables to Model.X manually if needed. Save Model to persist it.`
+        instructions,
+        generatedColumns,
+        message: `Applied transformer pipeline to ${targetNodes.length} node(s) at level(s): ${levelsText}. Tick the conditions it makes below and click Add to model. Save Model to persist it.`
       };
     }
 

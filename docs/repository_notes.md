@@ -77,7 +77,7 @@ at the merge gate. A docs-only task runs `tests/test_docs_site.py`, `tests/test_
 | Area | Where (function names, line numbers drift) |
 |---|---|
 | Readiness check: events, confounds, preprocessed BOLD, model | `lib/preflight.py`: `check_subject_task`, `check_model`, `run_preflight`; check ids such as `events_missing`, `confounds_missing`, `preproc_missing`, `confound_rows` |
-| Model wizard | `lib/model_wizard.py`: `build_model`, `NUISANCE_PRESETS`, `RECIPE_CATALOG`, `scan_events` |
+| Model wizard | `lib/model_wizard.py`: `build_model`, `NUISANCE_PRESETS`, `scan_events`; conditions counted by `lib/transform_preview.py` |
 | Model validation and lookup | `lib/core.py` `validate_bids_model`; `lib/model_path.py` `resolve_model_file` (the config setting looks in `<derivatives>/models/` first, `--model` in the current folder first) |
 | Smoothing and the confounds copy | `lib/fast_smooth.py`: `copy_confounds_from_fmriprep` |
 | Brain-mask copy | `lib/core.py` `_copy_brain_mask`, called by the **statistics** step only |

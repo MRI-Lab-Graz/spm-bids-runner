@@ -59,36 +59,36 @@ derivatives folder (it defaults to the working directory).
 
 ## 4. Model stage: the model wizard
 
-"Create Model" opens the wizard, a five-step stepper. Next is blocked, with a reason, until a step is complete.
+"Create Model" opens the wizard, a six-step stepper: Task, Transform, Regressors, Nuisance, Contrasts, Review. Next is
+blocked, with a reason, until a step is complete.
 
-**Step 1, task and conditions.** The wizard reads the events files of all subjects. We untick `fixation` (baseline) and
-`button_press` (zero duration) and keep `item`, `rating` and `verbal_response`.
+**Step 1, task.** Pick `crom`. The wizard reads the events files of all subjects.
 
-![Wizard step 1](walkthrough/04_wizard_task.png)
+**Step 2, transform.** We want only the valid `item` trials. "Open the Transformer Builder" and add one `Filter` step:
+Input `trial_type`, Query `response_validity==valid` (no quotes: bidspm would treat them as part of the value and match
+nothing), Output `valid_item`. Apply brings the step back to the wizard. Trials with `response_validity = invalid` are not
+modelled; that is intended. To filter further, add another `Filter` on `valid_item` whose query asks an original column of
+the events file again: a query on `valid_item` itself makes bidspm fail.
 
-**Step 2, recipes.** Click a recipe card to add it. We use "Only valid/correct trials": condition `item`, column
-`response_validity`, keep rows where it equals `valid`. Choose all three fields; the first values in the lists are not
-meaningful (see the gotchas below). The right-hand summary now shows `valid_item.item` instead of `trial_type.item`, and
-a warning that trials with `response_validity = invalid` are not modelled. That is intended.
+**Step 3, regressors.** Every condition the events give after the step is listed with its trial count (in total and per
+run). The `Filter` keeps the valid rows of every condition, so the list is `trial_type.button_press`, `trial_type.fixation`,
+`trial_type.item`, `trial_type.rating`, `trial_type.verbal_response`, `valid_item.item`, `valid_item.rating` and
+`valid_item.verbal_response`. Ticked at first: `button_press`, `fixation` and the three `valid_item.*` ones. Untick
+`trial_type.button_press` (zero duration), `trial_type.fixation` (baseline), `valid_item.rating` and
+`valid_item.verbal_response`, and tick `trial_type.rating` and `trial_type.verbal_response`. That leaves `valid_item.item`,
+`trial_type.rating` and `trial_type.verbal_response`. Ticking both `trial_type.rating` and `valid_item.rating` would be
+refused: SPM would call both `rating`.
 
-![Wizard step 2](walkthrough/05_wizard_recipes.png)
-
-**Step 3, nuisance.** Choose a confound preset. The default is `none`; we pick `motion6` (the six realignment parameters from
+**Step 4, nuisance.** Choose a confound preset. The default is `none`; we pick `motion6` (the six realignment parameters from
 fMRIPrep).
 
-![Wizard step 3](walkthrough/06_wizard_nuisance.png)
-
-**Step 4, contrasts.** One contrast per regressor is generated. In the table below we click "Add contrast", name it
+**Step 5, contrasts.** One contrast per regressor is generated. In the weight table below we click "Add contrast", name it
 `item_gt_rating` and type `1` under `valid_item.item` and `-1` under `trial_type.rating` (an empty cell is 0; `1/3`
-works too). F contrasts go through the Contrasts modal on the analysis page.
+works too). F contrasts with several rows are written by hand in the model file.
 
-![Wizard step 4](walkthrough/07_wizard_contrasts.png)
-
-**Step 5, review and save.** Give the model a name; the save path follows it
+**Step 6, review.** Give the model a name; the save path follows it
 (`<working directory>/models/<name>.json`). "Check readiness" checks this model against your data before you save
 (here: ready). "Save and open" writes the file, makes it the project's model and returns to the analysis page.
-
-![Wizard step 5](walkthrough/08_wizard_review.png)
 
 ![After saving: the analysis page opens at Review and run](walkthrough/09_after_save.png)
 
@@ -209,11 +209,7 @@ files, not from the report, until that is fixed.
 
 ## 10. Small gotchas in the wizard
 
-- After editing a text field or a comparison row, the first click on the next button can be swallowed (probably the edit re-builds the
-  preview while you click). If nothing happens, click again. We hit this on "Next" after naming a
-  comparison and on "Check readiness" after naming the model.
-- In the "Only valid/correct trials" recipe, the column list starts with the alphabetically first column (`ai_rating`), and the
-  value list for it holds 100 numbers; the red message "value '1.15' cannot be used in the valid_only recipe" shows up at once.
-  Pick the column you mean (`response_validity`) and the message disappears.
+- After editing a text field, the first click on the next button can be swallowed (probably the edit re-builds the
+  preview while you click). If nothing happens, click again. We hit this on "Check readiness" after naming the model.
 - The wizard saves the model in `<working directory>/models/`, not `<working directory>/derivatives/models/` as the README's
   "Basic usage" says.

@@ -24,7 +24,7 @@ def snapshot(root):
 
 def wizard_body(env, **over):
     return {"bids_dir": str(env["bids"]), "fmriprep_dir": str(env["fmriprep"]), "preflight": False, "space": "MNI",
-            "choices": {"task": "x", "name": "m", "recipes": [], "nuisance": "none", "exclude": [],
+            "choices": {"task": "x", "name": "m", "nuisance": "none",
                         "contrasts": {"auto": True, "rows": []}}, **over}
 
 

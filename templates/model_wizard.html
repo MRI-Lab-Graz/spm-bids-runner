@@ -18,23 +18,27 @@
 <nav aria-label="Model wizard steps" id="wiz-stages" class="mb-3">
   <div class="d-flex gap-2 align-items-start flex-wrap">
     <button type="button" class="btn btn-sm stage-btn upcoming" data-wiz-btn="task">
-      <span class="stage-btn-num">1</span> Task and conditions
+      <span class="stage-btn-num">1</span> Task
       <small class="stage-btn-summary d-block"></small>
     </button>
-    <button type="button" class="btn btn-sm stage-btn upcoming" data-wiz-btn="recipes">
-      <span class="stage-btn-num">2</span> Recipes
+    <button type="button" class="btn btn-sm stage-btn upcoming" data-wiz-btn="transform">
+      <span class="stage-btn-num">2</span> Transform
+      <small class="stage-btn-summary d-block"></small>
+    </button>
+    <button type="button" class="btn btn-sm stage-btn upcoming" data-wiz-btn="regressors">
+      <span class="stage-btn-num">3</span> Regressors
       <small class="stage-btn-summary d-block"></small>
     </button>
     <button type="button" class="btn btn-sm stage-btn upcoming" data-wiz-btn="nuisance">
-      <span class="stage-btn-num">3</span> Nuisance
+      <span class="stage-btn-num">4</span> Nuisance
       <small class="stage-btn-summary d-block"></small>
     </button>
     <button type="button" class="btn btn-sm stage-btn upcoming" data-wiz-btn="contrasts">
-      <span class="stage-btn-num">4</span> Contrasts
+      <span class="stage-btn-num">5</span> Contrasts
       <small class="stage-btn-summary d-block"></small>
     </button>
     <button type="button" class="btn btn-sm stage-btn upcoming" data-wiz-btn="review">
-      <span class="stage-btn-num">5</span> Review
+      <span class="stage-btn-num">6</span> Review
       <small class="stage-btn-summary d-block"></small>
     </button>
   </div>
@@ -52,18 +56,23 @@
   <div class="col-lg-8" id="wiz-form">
     <section data-wiz-step="task" class="card shadow-sm mb-3"><div class="card-body">
       <label class="form-label small mb-1" for="wiz-task">Task</label>
-      <select id="wiz-task" class="form-select form-select-sm mb-2"></select>
-      <div class="small text-muted mb-1">Conditions (uncheck to exclude)</div>
-      <div id="wiz-conditions" class="d-flex flex-wrap gap-3"></div>
+      <select id="wiz-task" class="form-select form-select-sm"></select>
     </div></section>
 
-    <section data-wiz-step="recipes" class="card shadow-sm mb-3"><div class="card-body">
-      <div class="small text-muted mb-1">Click a recipe to refine the conditions.</div>
-      <div id="wiz-gallery" class="row g-2 mb-3" role="group" aria-label="Available recipes"></div>
-      <div class="fw-bold small mb-1">Your recipes</div>
-      <div class="small text-muted mb-1">Recipes run in this order.</div>
-      <div id="wiz-recipes-empty" class="small text-muted mb-2">No special handling needed</div>
-      <div id="wiz-recipes"></div>
+    <section data-wiz-step="transform" class="card shadow-sm mb-3"><div class="card-body">
+      <div class="small text-muted mb-2">Optional. Skip to model the trial_type values as they are.</div>
+      <ol id="wiz-steps-list" class="small mb-2"></ol>
+      <button type="button" id="wiz-open-builder" class="btn btn-outline-primary btn-sm"><i class="fas fa-magic me-1"></i>Open the Transformer Builder</button>
+    </div></section>
+
+    <section data-wiz-step="regressors" class="card shadow-sm mb-3"><div class="card-body">
+      <div class="small text-muted mb-1">Tick the conditions to model.</div>
+      <div id="wiz-conditions" class="mb-2"></div>
+      <ul id="wiz-cond-warnings" class="small text-warning ps-3 mb-2"></ul>
+      <div class="fw-bold small mb-1">Parametric modulators</div>
+      <div id="wiz-modulators"></div>
+      <button type="button" id="wiz-add-modulator" class="btn btn-outline-secondary btn-sm">Add modulator</button>
+      <span id="wiz-modulator-note" class="small text-muted ms-2"></span>
     </div></section>
 
     <section data-wiz-step="nuisance" class="card shadow-sm mb-3"><div class="card-body">
@@ -112,6 +121,7 @@
 </script>
 <script src="{{ url_for('static', filename='js/readiness_panel.js', v=static_version('js/readiness_panel.js')) }}"></script>
 <script src="{{ url_for('static', filename='js/contrast_table.js', v=static_version('js/contrast_table.js')) }}"></script>
+<script src="{{ url_for('static', filename='js/condition_list.js', v=static_version('js/condition_list.js')) }}"></script>
 <script src="{{ url_for('static', filename='js/model_wizard_steps.js', v=static_version('js/model_wizard_steps.js')) }}"></script>
 <script src="{{ url_for('static', filename='js/model_wizard.js', v=static_version('js/model_wizard.js')) }}"></script>
 {% endblock %}

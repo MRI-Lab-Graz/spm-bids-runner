@@ -10,6 +10,9 @@
   const PROJECT_MODELS_FILE = window.SPM_BIDS_RUNNER_TRANSFORMER_CONTEXT.modelsFile;
   const TRANSFORMER_LAUNCH_CONTEXT_KEY = 'bidspm.transformerLaunchContext';
   const PENDING_TRANSFORMER_KEY = 'bidspm.pendingTransformerModel';
+  // Opened from the model wizard: Apply goes back there. A fixed page, never a URL from storage.
+  const launchContext = readTransformerLaunchContext();
+  const TO_WIZARD = launchContext?.returnTo === 'wizard';
   // bidspm only ever executes node Transformations for Run-level events.tsv data
   // (see convertOnsetTsvToMat.m) — Session/Subject/Dataset nodes never run them,
   // so they aren't offered as targets here.
@@ -74,7 +77,6 @@
   let pipelineColumnValues = {}; // raw + derived/generated column value domains
   let lastScanData = null; // full API response for resample
   let currentPreviewFile = null;
-  const launchContext = readTransformerLaunchContext();
   let modelSelectionController;
   let pipelineController;
   const columnsController = columnsFactory({
@@ -290,8 +292,8 @@
   }
 
   function applyToModel() {
-    const targetModelPath = getSelectedModelPath();
-    if (!targetModelPath) {
+    const targetModelPath = TO_WIZARD ? '' : getSelectedModelPath();
+    if (!TO_WIZARD && !targetModelPath) {
       setStatus('No target model selected. Choose a model in Target model file first.', 'warning');
       return;
     }
@@ -312,14 +314,22 @@
     }
 
     const transformations = getTransformerPayload();
-    if (!transformations.Instructions.length) {
+    if (!TO_WIZARD && !transformations.Instructions.length) {  // the wizard takes zero steps: they are removed
       setStatus('Add at least one transformer instruction before applying to the model.', 'warning');
       return;
     }
 
-    const generatedColumns = getGeneratedModelXRegressorSuggestions();
     const launchId = String(launchContext?.launchId || '').trim();
     const targetProjectId = String(launchContext?.projectId || CURRENT_PROJECT_ID || '').trim();
+    if (TO_WIZARD) {
+      if (!persistPendingTransformerPayload({launchId, returnTo: 'wizard', projectId: targetProjectId, transformations}).ok) {
+        setStatus('Could not store the steps for the model wizard.', 'danger');
+        return;
+      }
+      window.location.href = targetProjectId ? `/model-wizard/${encodeURIComponent(targetProjectId)}` : '/model-wizard';
+      return;
+    }
+    const generatedColumns = getGeneratedModelXRegressorSuggestions();
     const targetLevels = getTargetLevels();
     const sourceScope = getEffectiveSourceScope();
 
@@ -407,6 +417,11 @@
     const hint = document.getElementById('launch-context-hint');
     if (!hint) return;
 
+    if (TO_WIZARD) {
+      hint.textContent = `Opened from the model wizard${launchTaskFilter ? ` (task ${launchTaskFilter})` : ''}: Apply takes the steps back there.`;
+      hint.classList.remove('d-none');
+      return;
+    }
     if (!launchNodeLevel && !launchTaskFilter) {
       hint.textContent = '';
       hint.classList.add('d-none');

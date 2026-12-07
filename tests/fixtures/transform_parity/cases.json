@@ -1,0 +1,795 @@
+{
+ "chain": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==congruent"
+  },
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "accuracy==correct"
+  },
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "response_time>0.2"
+  }
+ ],
+ "chain_new_column": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==congruent",
+   "Output": [
+    "cong_ok"
+   ]
+  },
+  {
+   "Name": "Filter",
+   "Input": [
+    "cong_ok"
+   ],
+   "Query": "accuracy==correct"
+  },
+  {
+   "Name": "Filter",
+   "Input": [
+    "cong_ok"
+   ],
+   "Query": "response_time>0.2"
+  }
+ ],
+ "ne_string": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type~=congruent",
+   "Output": [
+    "tt_ne"
+   ]
+  }
+ ],
+ "ne_numeric": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "response_time"
+   ],
+   "Query": "response_time~=0.25",
+   "Output": [
+    "rt_ne"
+   ]
+  }
+ ],
+ "ge_numeric": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "response_time"
+   ],
+   "Query": "response_time>=0.3",
+   "Output": [
+    "rt_ge"
+   ]
+  }
+ ],
+ "le_numeric_on_text": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "response_time<=0.3",
+   "Output": [
+    "tt_le"
+   ]
+  }
+ ],
+ "lt_numeric": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "response_time<0.3",
+   "Output": [
+    "tt_lt"
+   ]
+  }
+ ],
+ "eq_numeric": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "response_time==0.25",
+   "Output": [
+    "tt_eq"
+   ]
+  }
+ ],
+ "regex_alternation": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==^(congruent|incongruent)$",
+   "Output": [
+    "tt_alt"
+   ]
+  }
+ ],
+ "regex_partial": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==congruent.*",
+   "Output": [
+    "tt_re"
+   ]
+  }
+ ],
+ "quoted": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type=='congruent'",
+   "Output": [
+    "tt_q"
+   ]
+  }
+ ],
+ "spaces": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type == congruent",
+   "Output": [
+    "tt_sp"
+   ]
+  }
+ ],
+ "missing_left": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "nope==1"
+  }
+ ],
+ "missing_input": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "nope"
+   ],
+   "Query": "trial_type==congruent"
+  }
+ ],
+ "filter_numeric_inputs": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "response_time",
+    "accuracy"
+   ],
+   "Query": "accuracy==correct",
+   "Output": [
+    "rt_c",
+    "acc_c"
+   ]
+  }
+ ],
+ "filter_no_match": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==zzz",
+   "Output": [
+    "tt_none"
+   ]
+  },
+  {
+   "Name": "Concatenate",
+   "Input": [
+    "tt_none",
+    "accuracy"
+   ],
+   "Output": [
+    "cat_none"
+   ]
+  }
+ ],
+ "lowercase_name": [
+  {
+   "Name": "filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==congruent",
+   "Output": [
+    "tt_l"
+   ]
+  }
+ ],
+ "output_coerced": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==congruent",
+   "Output": [
+    "tt-ok"
+   ]
+  }
+ ],
+ "replace_in_place": [
+  {
+   "Name": "Replace",
+   "Input": [
+    "trial_type"
+   ],
+   "Replace": [
+    {
+     "key": "congruent",
+     "value": "cong"
+    },
+    {
+     "key": "cong",
+     "value": "c2"
+    },
+    {
+     "key": "^incon.*",
+     "value": "inc"
+    }
+   ]
+  }
+ ],
+ "replace_to_output": [
+  {
+   "Name": "Replace",
+   "Input": [
+    "trial_type"
+   ],
+   "Replace": [
+    {
+     "key": "congruent",
+     "value": "A"
+    },
+    {
+     "key": "incorrect",
+     "value": "B"
+    }
+   ],
+   "Output": [
+    "tt_r"
+   ]
+  },
+  {
+   "Name": "Replace",
+   "Input": [
+    "accuracy"
+   ],
+   "Replace": [
+    {
+     "key": "incorrect",
+     "value": "X"
+    }
+   ],
+   "Output": [
+    "tt_r"
+   ]
+  }
+ ],
+ "replace_on_filtered": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type~=incongruent",
+   "Output": [
+    "tt_f"
+   ]
+  },
+  {
+   "Name": "Replace",
+   "Input": [
+    "tt_f"
+   ],
+   "Replace": [
+    {
+     "key": "congruent",
+     "value": "C"
+    }
+   ]
+  }
+ ],
+ "replace_numeric": [
+  {
+   "Name": "Replace",
+   "Input": [
+    "response_time"
+   ],
+   "Replace": [
+    {
+     "key": 0.25,
+     "value": 9
+    }
+   ],
+   "Output": [
+    "rt_r"
+   ]
+  }
+ ],
+ "replace_numeric_with_text": [
+  {
+   "Name": "Replace",
+   "Input": [
+    "response_time"
+   ],
+   "Replace": [
+    {
+     "key": 0.25,
+     "value": "quarter"
+    }
+   ],
+   "Output": [
+    "rt_t"
+   ]
+  }
+ ],
+ "replace_text_key_on_numeric": [
+  {
+   "Name": "Replace",
+   "Input": [
+    "response_time"
+   ],
+   "Replace": [
+    {
+     "key": "0.25",
+     "value": "x"
+    }
+   ],
+   "Output": [
+    "rt_x"
+   ]
+  }
+ ],
+ "replace_numeric_with_text_no_match": [
+  {
+   "Name": "Replace",
+   "Input": [
+    "response_time"
+   ],
+   "Replace": [
+    {
+     "key": 99,
+     "value": "x"
+    }
+   ],
+   "Output": [
+    "rt_n"
+   ]
+  }
+ ],
+ "concat_filtered": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "accuracy==correct",
+   "Output": [
+    "tt_c"
+   ]
+  },
+  {
+   "Name": "Concatenate",
+   "Input": [
+    "tt_c",
+    "accuracy",
+    "response_time"
+   ],
+   "Output": [
+    "combo"
+   ]
+  }
+ ],
+ "factor": [
+  {
+   "Name": "Factor",
+   "Input": [
+    "trial_type",
+    "accuracy"
+   ]
+  }
+ ],
+ "factor_numeric": [
+  {
+   "Name": "Factor",
+   "Input": [
+    "response_time"
+   ]
+  }
+ ],
+ "factor_filtered": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "accuracy==correct",
+   "Output": [
+    "tt_c"
+   ]
+  },
+  {
+   "Name": "Factor",
+   "Input": [
+    "tt_c"
+   ]
+  }
+ ],
+ "copy": [
+  {
+   "Name": "Copy",
+   "Input": [
+    "trial_type",
+    "accuracy"
+   ],
+   "Output": [
+    "tt_copy",
+    "acc_copy"
+   ]
+  }
+ ],
+ "copy_self": [
+  {
+   "Name": "Copy",
+   "Input": [
+    "trial_type"
+   ]
+  }
+ ],
+ "select": [
+  {
+   "Name": "Select",
+   "Input": [
+    "trial_type",
+    "nope"
+   ]
+  }
+ ],
+ "delete": [
+  {
+   "Name": "Delete",
+   "Input": [
+    "accuracy",
+    "response_time"
+   ]
+  }
+ ],
+ "error_filter_on_filtered": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==congruent"
+  },
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==congruent_x"
+  }
+ ],
+ "error_regex_on_numeric": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "response_time==^(1|2)$"
+  }
+ ],
+ "error_order_on_text": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type>a"
+  }
+ ],
+ "error_text_on_numeric": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "response_time==fast"
+  }
+ ],
+ "error_no_operator": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type"
+  }
+ ],
+ "error_bad_regex": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==("
+  }
+ ],
+ "error_concat_without_output": [
+  {
+   "Name": "Concatenate",
+   "Input": [
+    "trial_type",
+    "accuracy"
+   ]
+  }
+ ],
+ "error_filter_on_factor_column": [
+  {
+   "Name": "Factor",
+   "Input": [
+    "accuracy"
+   ]
+  },
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "accuracy_correct==1"
+  }
+ ],
+ "delete_onset": [
+  {
+   "Name": "Delete",
+   "Input": [
+    "onset"
+   ]
+  }
+ ],
+ "select_no_onset": [
+  {
+   "Name": "Delete",
+   "Input": [
+    "duration"
+   ]
+  },
+  {
+   "Name": "Select",
+   "Input": [
+    "trial_type"
+   ]
+  }
+ ],
+ "regex_word_is_ascii": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==\\w+",
+   "Output": [
+    "tt_w"
+   ]
+  }
+ ],
+ "unknown_word_boundary": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==\\<congruent\\>",
+   "Output": [
+    "tt_b"
+   ]
+  }
+ ],
+ "unknown_posix_class": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==[[:lower:]]+",
+   "Output": [
+    "tt_p"
+   ]
+  }
+ ],
+ "unknown_label_then_filter": [
+  {
+   "Name": "LabelIdenticalRows",
+   "Input": [
+    "trial_type"
+   ]
+  },
+  {
+   "Name": "Filter",
+   "Input": [
+    "response_time"
+   ],
+   "Query": "trial_type_label>1",
+   "Output": [
+    "rt_l"
+   ]
+  }
+ ],
+ "unknown_threshold_then_missing_column": [
+  {
+   "Name": "Threshold",
+   "Input": [
+    "response_time"
+   ],
+   "Output": [
+    "rt_t"
+   ]
+  },
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "made_by_nobody==1",
+   "Output": [
+    "tt_m"
+   ]
+  }
+ ],
+ "error_inf_upper": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "response_time<INF",
+   "Output": [
+    "tt_inf"
+   ]
+  }
+ ],
+ "inf_lower": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "response_time<inf",
+   "Output": [
+    "tt_inf"
+   ]
+  }
+ ],
+ "error_two_numbers": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "response_time==1 2",
+   "Output": [
+    "tt_2"
+   ]
+  }
+ ],
+ "error_minus_only": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "response_time==-",
+   "Output": [
+    "tt_m"
+   ]
+  }
+ ],
+ "error_constant_without_output": [
+  {
+   "Name": "Constant",
+   "Value": 1
+  }
+ ],
+ "unknown_posix_negated": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==[^[:digit:]]+",
+   "Output": [
+    "tt_p"
+   ]
+  }
+ ],
+ "unknown_posix_inner": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==[a-z[:digit:]_]+",
+   "Output": [
+    "tt_p"
+   ]
+  }
+ ],
+ "unknown_ignorecase_nonascii": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==(?i)GRÜN",
+   "Output": [
+    "tt_i"
+   ]
+  }
+ ],
+ "unknown_named_group": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==(?<x>congruent)",
+   "Output": [
+    "tt_g"
+   ]
+  }
+ ],
+ "dropna_without_columns": [
+  {
+   "Name": "DropNA"
+  }
+ ],
+ "unknown_merge_without_columns": [
+  {
+   "Name": "MergeIdenticalRows"
+  }
+ ],
+ "error_sum_without_columns": [
+  {
+   "Name": "Sum"
+  }
+ ]
+}
