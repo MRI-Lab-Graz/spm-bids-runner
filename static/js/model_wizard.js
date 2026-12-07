@@ -1,7 +1,12 @@
-// model_wizard.js -- renders the wizard form and collects choices. All logic lives in lib/model_wizard.py
-// (/api/wizard/scan, /api/wizard/build). Server strings go in via textContent/DOM nodes, never innerHTML.
+// model_wizard.js -- renders the wizard form and collects choices. All logic lives in lib/ (/api/wizard/scan,
+// /api/transform/conditions, /api/wizard/build). Server strings go in via textContent/DOM nodes, never innerHTML.
 const WIZ = window.SPM_BIDS_RUNNER_WIZARD_CONTEXT;
-const wiz = {step: 'task', scanError: false, buildError: false, contrastError: false, edit: 0, built: 0, scan: null, preview: null, model: null, checked: null, runSeq: 0, recipes: [], table: null, columns: null, colKey: null, timer: null, seq: 0, scanSeq: 0, optKey: null, uid: 0, pathEdited: false, nameEdited: false};
+const STATE_KEY = 'bidspm.wizardState';  // the choices, kept while the Transformer Builder is open
+const LAUNCH_KEY = 'bidspm.transformerLaunchContext';
+const PENDING_KEY = 'bidspm.pendingTransformerModel';
+const wiz = {step: 'task', scanError: false, buildError: false, contrastError: false, edit: 0, built: 0, scan: null, preview: null, model: null, checked: null, runSeq: 0,
+             instructions: [], counts: null, ticks: {}, vanished: [], modulators: [], table: null, columns: null, colKey: null, timer: null, seq: 0, scanSeq: 0, countSeq: 0,
+             pathEdited: false, nameEdited: false};
 const $ = (id) => document.getElementById(id);
 
 function el(tag, props = {}, ...kids) {
@@ -27,31 +32,15 @@ function showError(msg) {
 }
 
 // ---- choices ----------------------------------------------------------------------------------
-function excluded() {
-    return [...$('wiz-conditions').querySelectorAll('input:not(:checked)')].map((i) => i.value);
+// A condition the user never touched takes its default from the counts (lib/transform_preview.py).
+function tickedRefs() {
+    return (wiz.counts?.conditions || []).filter((c) => wiz.ticks[c.ref] ?? c.default).map((c) => c.ref);
 }
 
 function nuisanceChoice() {
     const v = document.querySelector('input[name=wiz-nuisance]:checked')?.value || 'none';
     if (v !== 'custom') return v;
     return [...new Set($('wiz-nuisance-custom').value.split(',').map((s) => s.trim()).filter(Boolean))];  // the server also rejects 1/0 and trial_type.*
-}
-
-// A recipe whose required fields are still empty is not sent to the build (it would only produce "wrong type" errors).
-function isComplete(recipe) {
-    const def = wiz.scan?.catalog.find((c) => c.id === recipe.id);
-    return !!def && def.params.filter((p) => p.required).every((p) => {
-        const v = recipe.params[p.name];
-        return v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length);
-    });
-}
-
-function markIncomplete() {
-    [...$('wiz-recipes').children].forEach((card, i) => {
-        const bad = wiz.recipes[i] && !isComplete(wiz.recipes[i]);
-        card.classList.toggle('wiz-incomplete', !!bad);
-        card.querySelector('.wiz-incomplete-note').hidden = !bad;
-    });
 }
 
 // A row still being filled in (no name, no weight, a cell that is not a number) is not sent: problems() blocks the step.
@@ -63,9 +52,9 @@ function contrastRows() {
 
 function collectChoices() {
     return {
-        task: $('wiz-task').value, name: $('wiz-name').value.trim(), exclude: excluded(),
-        recipes: wiz.recipes.filter(isComplete).map((r) => ({id: r.id, ...r.params})),
-        nuisance: nuisanceChoice(),
+        task: $('wiz-task').value, name: $('wiz-name').value.trim(), transformations: wiz.instructions,
+        regressors: wiz.counts ? tickedRefs() : undefined,  // no counts: the server ticks the defaults and names the problem
+        modulators: wiz.modulators, nuisance: nuisanceChoice(),
         contrasts: {auto: $('wiz-auto-contrasts').checked, rows: contrastRows()},
     };
 }
@@ -91,16 +80,14 @@ function focusInside(id) {
     return $(id).contains(document.activeElement);
 }
 
-// Option lists only change when the offered regressors (table: design columns) do. Never replace what the user is
-// working in: while focus is inside, leave the key stale and retry on focusout.
-function refreshOptions() {
-    if (wiz.preview && JSON.stringify(wiz.preview.regressors) !== wiz.optKey && !focusInside('wiz-recipes')) {
-        wiz.optKey = JSON.stringify(wiz.preview.regressors);
-        renderRecipes();
-    }
+// The contrast table's columns: never replace them while the user is typing in it (retried on focusout). A header
+// reads "congruent" for trial_type.congruent unless another column would read the same; the cells keep the full ref.
+function refreshColumns() {
     if (wiz.table && wiz.columns && JSON.stringify(wiz.columns) !== wiz.colKey && !focusInside('wiz-contrast-table')) {
         wiz.colKey = JSON.stringify(wiz.columns);
-        wiz.table.setColumns(wiz.columns.map((id) => ({id, label: id})));
+        const short = (id) => id.replace(/^trial_type\./, '');
+        const ids = wiz.columns;
+        wiz.table.setColumns(ids.map((id) => ({id, label: ids.filter((o) => o === short(id) || short(o) === short(id)).length > 1 ? id : short(id)})));
     }
 }
 
@@ -109,7 +96,6 @@ async function build() {
     if (!wiz.scan) return;
     const seq = ++wiz.seq;
     const edit = wiz.edit;
-    markIncomplete();
     try {
         const {status, data} = await postJson('/api/wizard/build', requestBody({preflight: false}));
         if (seq !== wiz.seq) return;  // a newer request is in flight
@@ -117,12 +103,12 @@ async function build() {
         wiz.buildError = status !== 200;
         wiz.contrastError = /^contrast |no contrasts|duplicate contrast/.test(data.error || '');  // lib/model_wizard.py _run_contrasts
         wiz.columns = (status === 200 ? data.preview.columns : data.columns) || wiz.columns;  // a contrast error still names them
-        if (status !== 200) { refreshOptions(); WizardSteps.render(); return showError(data.error || `HTTP ${status}`); }
+        if (status !== 200) { refreshColumns(); WizardSteps.render(); return showError(data.error || `HTTP ${status}`); }
         showError('');
         wiz.preview = data.preview;
         wiz.model = data.model;
         renderReview(data.preview);
-        refreshOptions();
+        refreshColumns();
         WizardSteps.render();
     } catch (e) {
         if (seq !== wiz.seq) return;
@@ -153,138 +139,118 @@ function renderReview(preview) {
     $('wiz-review').replaceChildren(...parts);
 }
 
-// ---- recipes ------------------------------------------------------------------------------------
-function conditionOptions(current) {
-    const fromPreview = (wiz.preview?.regressors || []).filter((r) => r.startsWith('trial_type.')).map((r) => r.slice(11));
-    const base = (wiz.scan.columns.trial_type || []).filter((c) => !excluded().includes(c));
-    return [...new Set([...base, ...fromPreview, ...(current ? [current] : [])])];
+// ---- transform, regressors, modulators -----------------------------------------------------------------
+function stepText(s) {
+    const list = (v) => [].concat(v ?? []).join(', ');
+    const out = s.Output === undefined ? '' : ` \u2192 ${list(s.Output)}`;
+    return s.Name === 'Filter' ? `Filter: ${list(s.Input)} where ${s.Query ?? ''}${out}` : `${s.Name}: ${list(s.Input)}${out}`;
 }
 
-function paramOptions(kind, recipe, current) {
-    const cols = Object.keys(wiz.scan.columns).filter((c) => c !== 'trial_type');
-    switch (kind) {
-        case 'condition': case 'conditions': return conditionOptions(Array.isArray(current) ? '' : current);
-        case 'column': return cols;
-        case 'numeric_column': return wiz.scan.numeric;
-        case 'regressor': return [...new Set([...(wiz.preview?.regressors || []), ...(current ? [current] : [])])];
-        case 'value': case 'values': return wiz.scan.columns[recipe.params.column] || [];
-        default: return [];
+function renderSteps() {
+    $('wiz-steps-list').replaceChildren(...wiz.instructions.map((s) => el('li', {textContent: stepText(s)})));
+}
+
+// The conditions the events give after the steps. prev: the refs ticked before; those the new steps no longer give are
+// named (and their ticks forgotten). Returns false when a newer request took over.
+async function loadConditions(prev = new Set([...tickedRefs(), ...Object.keys(wiz.ticks).filter((r) => wiz.ticks[r])])) {
+    const seq = ++wiz.countSeq;
+    let res;
+    try {
+        res = await postJson('/api/transform/conditions', {bids_dir: WIZ.bidsDir, task: $('wiz-task').value, instructions: wiz.instructions});
+    } catch (e) {
+        res = {status: 0, data: {error: e.message}};
     }
+    if (seq !== wiz.countSeq) return false;
+    wiz.counts = res.status === 200 ? res.data : null;
+    if (!wiz.counts) showError(`The conditions could not be counted: ${res.data.error || `HTTP ${res.status}`}`);
+    const refs = new Set((wiz.counts?.conditions || []).map((c) => c.ref));
+    wiz.vanished = wiz.counts ? [...prev].filter((r) => !refs.has(r)) : [];
+    wiz.vanished.forEach((r) => delete wiz.ticks[r]);
+    renderConditions();
+    return true;
 }
 
-// SPM/bidspm names only take letters, digits, _ and -: start on a column/value that works (e.g. not "1.15"), else the first.
-const usableName = (v) => /^[A-Za-z0-9_-]+$/.test(v);
-function defaultChoice(kind, opts) {
-    const works = kind === 'column' ? (c) => (wiz.scan.columns[c] || []).some(usableName) : usableName;
-    return opts.find(works) ?? opts[0];
-}
-
-function paramField(recipe, spec) {
-    const {name, kind} = spec;
-    const id = `wiz-r${recipe.uid}-${name}`;
-    const set = (v) => { recipe.params[name] = v; scheduleBuild(); };
-    const common = {id, className: 'form-control form-control-sm'};
-    let input;
-    if (kind === 'bool') {
-        input = el('input', {id, type: 'checkbox', className: 'form-check-input', checked: !!recipe.params[name]});
-        input.addEventListener('change', () => set(input.checked));
-    } else if (kind === 'int') {
-        const bounds = {min: spec.min ?? (name === 'polynomial' ? 1 : undefined), max: spec.max ?? (name === 'polynomial' ? 3 : undefined)};
-        input = el('input', {...common, type: 'number', ...bounds, value: recipe.params[name] ?? ''});
-        input.addEventListener('change', () => set(input.value === '' ? undefined : Number(input.value)));
-    } else if (kind === 'text') {
-        input = el('input', {...common, type: 'text', value: recipe.params[name] ?? ''});
-        input.addEventListener('change', () => set(input.value.trim() || undefined));
-    } else {
-        const multi = kind === 'conditions' || kind === 'values';
-        const opts = paramOptions(kind, recipe, recipe.params[name]);
-        input = el('select', {id, className: 'form-select form-select-sm', multiple: multi}, ...opts.map((o) => option(o)));
-        if (multi) {
-            for (const o of input.options) o.selected = (recipe.params[name] || []).includes(o.value);
-            input.addEventListener('change', () => set([...input.selectedOptions].map((o) => o.value)));
-        } else {
-            if (!opts.includes(recipe.params[name]) && opts.length && spec.required) recipe.params[name] = defaultChoice(kind, opts);
-            input.value = recipe.params[name] ?? '';
-            input.addEventListener('change', () => {
-                recipe.params[name] = input.value;
-                if (kind === 'column') {
-                    delete recipe.params.value;
-                    delete recipe.params.values;
-                    refreshDependents(input.closest('.wiz-recipe'), recipe);
-                }
-                scheduleBuild();
-            });
-        }
-    }
-    input.dataset.param = name;
-    const label = el('label', {className: 'form-label small mb-0', htmlFor: id, textContent: spec.label + (spec.required ? ' *' : '')});
-    return el('div', {className: kind === 'bool' ? 'form-check mb-1' : 'mb-1', dataset: {kind}},
-        ...(kind === 'bool' ? [input, label] : [label, input]));
-}
-
-// A new column changes the offered values: replace just those fields, not the focused column select.
-function refreshDependents(card, recipe) {
-    const def = wiz.scan.catalog.find((c) => c.id === recipe.id);
-    card.querySelectorAll('[data-kind=value], [data-kind=values]').forEach((node) => {
-        const spec = def.params.find((p) => p.name === node.querySelector('[data-param]').dataset.param);
-        node.replaceWith(paramField(recipe, spec));
+function renderConditions() {
+    ConditionList.render($('wiz-conditions'), wiz.counts || {runs: 0, conditions: []}, wiz.ticks, (ref, on) => {
+        wiz.ticks[ref] = on;
+        renderModulators();
+        scheduleBuild();
     });
+    const warnings = [...(wiz.counts?.warnings || [])];
+    if (wiz.vanished.length) warnings.unshift(`No longer among the conditions after the steps changed: ${wiz.vanished.join(', ')}`);
+    $('wiz-cond-warnings').replaceChildren(...warnings.map((w) => el('li', {textContent: w})));
+    renderModulators();
 }
 
-function iconButton(icon, label, onClick, disabled = false) {
-    const b = el('button', {type: 'button', className: 'btn btn-sm btn-outline-secondary ms-1', disabled},
-        el('i', {className: `fas ${icon}`}));
-    b.setAttribute('aria-label', label);
-    b.title = label;
-    b.addEventListener('click', onClick);
-    return b;
-}
-
-function move(list, i, d) {
-    [list[i], list[i + d]] = [list[i + d], list[i]];
-    renderRecipes();
-    scheduleBuild();
-    const buttons = $('wiz-recipes').children[i + d].querySelectorAll('button[aria-label^="Move recipe"]');
-    const [same, other] = d < 0 ? [buttons[0], buttons[1]] : [buttons[1], buttons[0]];
-    (same.disabled ? other : same).focus();
-}
-
-function renderRecipes() {
-    if (!wiz.scan) return;
-    const nodes = wiz.recipes.map((recipe, i) => {
-        const def = wiz.scan.catalog.find((c) => c.id === recipe.id);
-        if (!def) return null;
-        const tools = el('div', {},
-            iconButton('fa-arrow-up', 'Move recipe up', () => move(wiz.recipes, i, -1), i === 0),
-            iconButton('fa-arrow-down', 'Move recipe down', () => move(wiz.recipes, i, 1), i === wiz.recipes.length - 1),
-            iconButton('fa-times', 'Remove recipe', () => { wiz.recipes.splice(i, 1); renderRecipes(); scheduleBuild(); }));
-        const note = recipe.id === 'parametric_modulator'
-            ? [el('div', {className: 'small text-muted', textContent: 'Add this last: recipes after it cannot use its regressor.'})] : [];
-        const incomplete = el('div', {className: 'small text-warning wiz-incomplete-note', hidden: true,
-            textContent: 'incomplete \u2014 fill in the required fields'});
-        return el('div', {className: 'border rounded p-2 mb-2 wiz-recipe', tabIndex: -1},
-            el('div', {className: 'd-flex justify-content-between'}, el('strong', {className: 'small', textContent: def.title}), tools),
-            incomplete, ...note, ...def.params.map((spec) => paramField(recipe, spec)));
-    }).filter(Boolean);
-    $('wiz-recipes').replaceChildren(...nodes);
-    $('wiz-recipes-empty').hidden = wiz.recipes.length > 0;
-    markIncomplete();
-}
-
-function renderGallery() {
-    $('wiz-gallery').replaceChildren(...wiz.scan.catalog.map((c) => {
-        const card = el('button', {type: 'button', className: 'btn btn-outline-secondary btn-sm wiz-card', dataset: {recipe: c.id}},
-            el('strong', {textContent: c.title}), el('small', {className: 'text-muted', textContent: c.description || ''}));
-        card.setAttribute('aria-label', `Add recipe: ${c.title}`);
-        card.addEventListener('click', () => {
-            wiz.recipes.push({id: c.id, uid: ++wiz.uid, params: {}});
-            renderRecipes();
-            scheduleBuild();
-            const form = $('wiz-recipes').lastElementChild;  // opens the form: first control, or the card when it has none
-            (form?.querySelector('[data-param]') || form)?.focus();
-        });
-        return el('div', {className: 'col-md-6'}, card);
+// One row per parametric modulator: a ticked regressor, a numeric column of the events (the ones lib accepts), order 1-3.
+function renderModulators() {
+    const ticked = tickedRefs();
+    const numeric = wiz.scan?.numeric || [];
+    const select = (field, label, opts, m) => {
+        const s = el('select', {className: 'form-select form-select-sm', dataset: {field}},
+            ...[...new Set([...opts, m[field]].map(String))].map((o) => option(o)));
+        s.value = String(m[field]);
+        s.setAttribute('aria-label', label);
+        s.addEventListener('change', () => { m[field] = field === 'polynomial' ? Number(s.value) : s.value; scheduleBuild(); });
+        return s;
+    };
+    $('wiz-modulators').replaceChildren(...wiz.modulators.map((m, i) => {
+        const remove = el('button', {type: 'button', className: 'btn btn-sm btn-outline-secondary', textContent: '\u00d7', title: 'Remove modulator'});
+        remove.setAttribute('aria-label', 'Remove modulator');
+        remove.addEventListener('click', () => { wiz.modulators.splice(i, 1); renderModulators(); scheduleBuild(); });
+        return el('div', {className: 'wiz-modulator d-flex gap-1 mb-1'},
+            select('regressor', 'Regressor', ticked, m), select('column', 'Numeric column', numeric, m),
+            select('polynomial', 'Polynomial order', [1, 2, 3], m), remove);
     }));
+    $('wiz-add-modulator').disabled = !(ticked.length && numeric.length);
+    $('wiz-modulator-note').textContent = numeric.length ? '' : 'The events have no numeric column.';
+}
+
+function addModulator() {
+    wiz.modulators.push({regressor: tickedRefs()[0], column: wiz.scan.numeric[0], polynomial: 1});
+    renderModulators();
+    scheduleBuild();
+}
+
+// ---- round trip to the Transformer Builder ---------------------------------------------------------------
+// The choices wait in sessionStorage; the builder loads the steps from the snapshot and its Apply comes back here.
+function openBuilder() {
+    const task = $('wiz-task').value;
+    const launchId = `wizard-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    try {
+        sessionStorage.setItem(STATE_KEY, JSON.stringify({
+            projectId: WIZ.projectId, task, name: $('wiz-name').value, savePath: $('wiz-save-path').value,
+            nameEdited: wiz.nameEdited, pathEdited: wiz.pathEdited, instructions: wiz.instructions, ticks: wiz.ticks,
+            modulators: wiz.modulators, nuisance: document.querySelector('input[name=wiz-nuisance]:checked')?.value || 'none',
+            nuisanceCustom: $('wiz-nuisance-custom').value, auto: $('wiz-auto-contrasts').checked, rows: wiz.table.getContrasts(), launchId}));
+        sessionStorage.setItem(LAUNCH_KEY, JSON.stringify({
+            launchId, returnTo: 'wizard', projectId: WIZ.projectId, bidsDir: WIZ.bidsDir, fmriprepDir: WIZ.fmriprepDir,
+            taskFilter: task, inputTasks: [task], nodeLevel: 'Run', sourceScope: 'events',
+            modelSnapshot: {Nodes: [{Level: 'Run', Name: 'run_level', Transformations: {Instructions: wiz.instructions}}]}}));
+    } catch (e) {
+        return showError(`Could not open the Transformer Builder: ${e.message}`);
+    }
+    window.location.href = WIZ.projectId ? `/transformer-builder/${encodeURIComponent(WIZ.projectId)}` : '/transformer-builder';
+}
+
+// The saved choices plus the builder's steps, or null. Only a return to this project's wizard from the launch that saved
+// them counts; any wizard return is consumed so it is never applied twice (or by the Analysis page).
+function takeBuilderReturn() {
+    try {
+        const read = (k) => { try { return JSON.parse(sessionStorage.getItem(k)); } catch (e) { return null; } };
+        const back = read(PENDING_KEY);
+        if (back?.returnTo !== 'wizard') return null;
+        const state = read(STATE_KEY);
+        [STATE_KEY, LAUNCH_KEY, PENDING_KEY].forEach((k) => sessionStorage.removeItem(k));
+        const steps = back.transformations?.Instructions;
+        if (!state || state.projectId !== WIZ.projectId || back.projectId !== WIZ.projectId || !state.launchId
+            || state.launchId !== back.launchId || !Array.isArray(steps)) return null;
+        const list = (v) => (Array.isArray(v) ? v : []);
+        return {...state, ticks: state.ticks && typeof state.ticks === 'object' ? state.ticks : {}, modulators: list(state.modulators),
+                rows: list(state.rows), oldInstructions: list(state.instructions), instructions: steps};
+    } catch (e) {
+        return null;
+    }
 }
 
 // ---- scan / setup -------------------------------------------------------------------------------
@@ -300,7 +266,8 @@ function defaultSavePath() {
     return `${dir}/${fileStem($('wiz-name').value)}.json`;
 }
 
-async function loadScan(task) {
+// restored: what takeBuilderReturn gave; otherwise the steps, ticks, modulators and contrasts start empty.
+async function loadScan(task, restored = null) {
     const seq = ++wiz.scanSeq;
     let data;
     try {
@@ -325,36 +292,45 @@ async function loadScan(task) {
     wiz.buildError = false;
     wiz.edit++;
     wiz.scan = data;
-    wiz.recipes = [];
     wiz.columns = null;
     wiz.colKey = null;
-    wiz.table = ContrastTable.mount($('wiz-contrast-table'), {onChange: scheduleBuild});
     wiz.preview = null;
     wiz.model = null;
-    wiz.optKey = null;
+    const r = restored || {};
+    wiz.instructions = r.oldInstructions || [];
+    wiz.ticks = r.ticks || {};
+    wiz.modulators = r.modulators || [];
+    wiz.vanished = [];
+    wiz.table = ContrastTable.mount($('wiz-contrast-table'), {contrasts: r.rows || [], onChange: scheduleBuild});
     $('wiz-task').replaceChildren(...data.tasks.map((t) => option(t)));
     $('wiz-task').value = data.task;
-    $('wiz-conditions').replaceChildren(...(data.columns.trial_type || []).map((c) => {
-        const input = el('input', {type: 'checkbox', className: 'form-check-input', value: c, checked: true});
-        input.addEventListener('change', scheduleBuild);
-        return el('label', {className: 'form-check small'}, input, ' ', c);
-    }));
+    if (restored) {
+        Object.assign(wiz, {nameEdited: !!r.nameEdited, pathEdited: !!r.pathEdited});
+        $('wiz-name').value = String(r.name ?? '');
+        $('wiz-save-path').value = String(r.savePath ?? '');
+        $('wiz-nuisance-custom').value = String(r.nuisanceCustom ?? '');
+        $('wiz-auto-contrasts').checked = r.auto !== false;
+    }
     if (!wiz.nameEdited) $('wiz-name').value = `${data.task}_model`;
     if (!wiz.pathEdited) $('wiz-save-path').value = defaultSavePath();
-    const current = document.querySelector('input[name=wiz-nuisance]:checked')?.value || 'none';
+    const current = restored ? r.nuisance : document.querySelector('input[name=wiz-nuisance]:checked')?.value || 'none';
     const radio = (n, label) => {
         const input = el('input', {type: 'radio', name: 'wiz-nuisance', value: n, id: `wiz-nuisance-radio-${n}`, className: 'form-check-input'});
         return el('div', {className: 'form-check small'}, input, el('label', {className: 'form-check-label', htmlFor: input.id, textContent: label}));
     };
     $('wiz-nuisance').replaceChildren($('wiz-nuisance').querySelector('legend'),
         ...Object.keys(data.nuisance_presets).map((n) => radio(n, n)), radio('custom', 'Custom list'));
-    const keep = $('wiz-nuisance').querySelector(`input[value="${current}"]`) || $('wiz-nuisance').querySelector('input[value=none]');
+    const keep = [...$('wiz-nuisance').querySelectorAll('input')].find((i) => i.value === current) || $('wiz-nuisance').querySelector('input[value=none]');
     keep.checked = true;
     if (keep.value === 'custom') $('wiz-nuisance-details').open = true;
-    renderGallery();
-    renderRecipes();
+    renderSteps();
     WizardSteps.render();
-    build();
+    if (restored) {  // count the old steps first: the conditions the new ones no longer give are named
+        await loadConditions(new Set());
+        wiz.instructions = r.instructions;
+        renderSteps();
+    }
+    if (await loadConditions(restored ? undefined : new Set())) build();
 }
 
 // ---- live readiness check (shared panel) ------------------------------------------------------------
@@ -398,7 +374,6 @@ async function runCheck() {
 }
 
 async function save(overwrite = false) {
-    if (wiz.recipes.some((r) => !isComplete(r))) return showError('Finish or remove the incomplete recipe(s) before saving.');
     const rowProblems = wiz.table?.problems() || [];
     if (rowProblems.length) return showError(`Fix the contrasts before saving: ${rowProblems[0]}`);
     $('wiz-save').disabled = true;
@@ -421,7 +396,15 @@ async function save(overwrite = false) {
 }
 
 function init() {
-    $('wiz-task').addEventListener('change', () => loadScan($('wiz-task').value));
+    $('wiz-task').addEventListener('change', () => {
+        const rows = wiz.table ? wiz.table.getContrasts().length : 0;
+        if ((wiz.instructions.length || wiz.modulators.length || rows)
+            && !confirm('Changing the task removes the transformer steps, the modulators and the contrasts. Continue?')) {
+            $('wiz-task').value = wiz.scan?.task ?? $('wiz-task').value;
+            return;
+        }
+        loadScan($('wiz-task').value);
+    });
     $('wiz-form').addEventListener('change', (e) => { if (e.target.name === 'wiz-nuisance') scheduleBuild(); });
     $('wiz-nuisance-custom').addEventListener('input', () => { $('wiz-nuisance-radio-custom').checked = true; });  // typing means "use it"
     $('wiz-nuisance-custom').addEventListener('change', scheduleBuild);
@@ -431,11 +414,13 @@ function init() {
     $('wiz-save-path').addEventListener('input', () => { wiz.pathEdited = true; });
     $('wiz-save').addEventListener('click', () => save());
     $('wiz-check').addEventListener('click', runCheck);
-    for (const id of ['wiz-recipes', 'wiz-contrast-table']) {
-        $(id).addEventListener('focusout', () => setTimeout(refreshOptions, 0));
-    }
+    $('wiz-open-builder').addEventListener('click', openBuilder);
+    $('wiz-add-modulator').addEventListener('click', addModulator);
+    $('wiz-contrast-table').addEventListener('focusout', () => setTimeout(refreshColumns, 0));
+    const back = takeBuilderReturn();
+    if (back) wiz.step = 'transform';
     WizardSteps.init();
-    loadScan('');
+    loadScan(back?.task || '', back);
 }
 
 init();
