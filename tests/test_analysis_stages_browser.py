@@ -13,7 +13,7 @@ KEPT_IDS = ["input-WD", "input-BIDS_DIR", "input-DERIVATIVES_DIR", "input-FMRIPR
             "btn-preflight", "validator-mode", "preflight-panel", "preflight-note", "model-validation-status",
             "analysis-model-workspace-section", "smooth", "stats", "pilot", "stats_workers", "run_node_name",
             "input-docker_image", "estimation_engine", "btn-save-start", "btn-save-only", "btn-run-cached",
-            "btn-stop", "btn-load-config", "run-issues-row", "terminal", "validation-result", "path-alerts"]
+            "btn-stop", "run-issues-row", "terminal", "validation-result", "path-alerts"]
 
 
 @unittest.skipUnless(chromium_available(), "Playwright + Chromium not available")

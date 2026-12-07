@@ -28,12 +28,8 @@
                 <a class="btn btn-outline-primary" id="btn-view-results" href="/results/{{ current_project_id }}">
                     <i class="fas fa-brain me-2"></i>View results
                 </a>
-                {% endif %}
-                <button type="button" class="btn btn-outline-secondary" id="btn-load-config">
-                    <i class="fas fa-folder-open me-2"></i>Load
-                </button>
-                
                 <div class="vr mx-2" data-stage="run"></div>
+                {% endif %}
                 
                 <button type="button" class="btn btn-success" id="btn-save-start" data-stage="run">
                     <i class="fas fa-play me-2"></i>Save & Run
@@ -496,21 +492,6 @@
                 </button>
                 <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
                 <button type="button" class="btn btn-primary btn-sm px-4" id="btn-confirm-browse">Select</button>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Modal for Loading Config -->
-<div class="modal fade" id="loadConfigModal" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title">Load Configuration</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body p-0">
-                <div class="list-group list-group-flush" id="config-list"></div>
             </div>
         </div>
     </div>
