@@ -111,7 +111,7 @@ def register_wizard_routes(app: Flask, resolve_fs_path, is_inside_bids_dir=None)
                 scan = {**scan, "confound_columns": _discover_confound_info(Path(fmriprep_dir), [scan["task"]] if scan["task"] else None)["columns"]}
             result = build_model(choices, scan)
         except WizardError as exc:
-            return jsonify({"error": str(exc)}), 400
+            return jsonify({"error": str(exc), "columns": getattr(exc, "columns", None)}), 400
         result["preview"]["warnings"] += scan.get("warnings", [])
         if "trial_type" in scan["truncated"]:
             n = len(scan["columns"]["trial_type"])

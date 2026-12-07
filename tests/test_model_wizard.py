@@ -14,7 +14,7 @@ SCAN = {
 
 def choices(**over):
     base = {"task": "x", "name": "m", "recipes": [], "nuisance": "none", "exclude": [],
-            "contrasts": {"auto": True, "pairs": []}}
+            "contrasts": {"auto": True, "rows": []}}
     base.update(over)
     return base
 
@@ -52,28 +52,53 @@ def test_auto_contrasts_one_per_regressor_and_second_level_mirrors_them():
     assert subject["Contrasts"] == run["Contrasts"] and dataset["DummyContrasts"]["Contrasts"] == names
 
 
-def test_pair_contrast_weights_are_balanced():
-    pairs = [{"name": "a_gt_bi", "positive": ["trial_type.a"], "negative": ["trial_type.b", "trial_type.item"]}]
-    run = run_node(build_model(choices(contrasts={"auto": False, "pairs": pairs}), SCAN))
-    (contrast,) = run["Contrasts"]
-    assert contrast["ConditionList"] == ["trial_type.a", "trial_type.b", "trial_type.item"]
-    assert contrast["Weights"] == [1, -0.5, -0.5]
+def test_contrast_rows_are_written_as_given():
+    rows = [{"Name": "a_gt_bi", "ConditionList": ["trial_type.a", "trial_type.b", "trial_type.item"], "Weights": [1, -0.5, -0.5]}]
+    run = run_node(build_model(choices(contrasts={"auto": False, "rows": rows}), SCAN))
+    assert run["Contrasts"] == [{**rows[0], "Test": "t"}]
 
 
-@pytest.mark.parametrize("pair", [
-    {"name": "bad name", "positive": ["trial_type.a"], "negative": ["trial_type.b"]},      # not [A-Za-z0-9_]+
-    {"name": "x", "positive": ["trial_type.nope"], "negative": ["trial_type.b"]},          # unknown regressor
-    {"name": "x", "positive": [], "negative": ["trial_type.b"]},                           # empty side
+@pytest.mark.parametrize("row", [
+    {"Name": "bad name", "ConditionList": ["trial_type.a"], "Weights": [1]},
+    {"Name": "x", "ConditionList": ["trial_type.nope"], "Weights": [1]},
+    {"Name": "x", "ConditionList": [], "Weights": []},
+    {"Name": "x", "ConditionList": ["trial_type.a"], "Weights": [1, 2]},
+    {"Name": "x", "ConditionList": ["trial_type.a"], "Weights": [0]},
+    {"Name": "x", "ConditionList": ["trial_type.a"], "Weights": ["1"]},
+    {"Name": "x", "ConditionList": ["trial_type.a"], "Weights": [True]},
+    {"Name": "x", "ConditionList": ["trial_type.a"], "Weights": [float("inf")]},
+    {"Name": "x", "ConditionList": ["trial_type.a", "trial_type.a"], "Weights": [1, -1]},
+    {"Name": "x", "ConditionList": [["trial_type.a"]], "Weights": [1]},
+    {"Name": "x", "ConditionList": [5], "Weights": [1]},
+    {"Name": 5, "ConditionList": ["trial_type.a"], "Weights": [1]},
+    "x",
 ])
-def test_invalid_pair_is_rejected(pair):
-    with pytest.raises(WizardError):
-        build_model(choices(contrasts={"auto": False, "pairs": [pair]}), SCAN)
+def test_invalid_contrast_row_is_rejected(row):
+    with pytest.raises(WizardError, match="^contrast "):
+        build_model(choices(contrasts={"auto": False, "rows": [row]}), SCAN)
 
 
 def test_duplicate_contrast_names_are_rejected():
-    pair = {"name": "a", "positive": ["trial_type.a"], "negative": ["trial_type.b"]}  # clashes with auto "a"
+    row = {"Name": "a", "ConditionList": ["trial_type.a", "trial_type.b"], "Weights": [1, -1]}  # clashes with auto "a"
     with pytest.raises(WizardError):
-        build_model(choices(contrasts={"auto": True, "pairs": [pair]}), SCAN)
+        build_model(choices(contrasts={"auto": True, "rows": [row]}), SCAN)
+
+
+def test_preview_columns_are_regressors_then_modulator_terms():
+    pmod = {"id": "parametric_modulator", "regressor": "trial_type.a", "column": "rt", "polynomial": 2}
+    result = build_model(choices(recipes=[pmod]), SCAN)
+    assert result["preview"]["columns"] == ["trial_type.a", "trial_type.b", "trial_type.item",
+                                            "trial_type.a:rt_mod^1", "trial_type.a:rt_mod^2"]
+    row = {"Name": "lin_gt_quad", "ConditionList": ["trial_type.a:rt_mod^1", "trial_type.a:rt_mod^2"], "Weights": [1, -1]}
+    run = run_node(build_model(choices(recipes=[pmod], contrasts={"auto": False, "rows": [row]}), SCAN))
+    assert run["Contrasts"] == [{**row, "Test": "t"}]
+
+
+def test_a_contrast_error_carries_the_design_columns():
+    row = {"Name": "x", "ConditionList": ["trial_type.b"], "Weights": [1]}
+    with pytest.raises(WizardError) as e:
+        build_model(choices(exclude=["b"], contrasts={"auto": False, "rows": [row]}), SCAN)
+    assert e.value.columns == ["trial_type.a", "trial_type.item"]
 
 
 def test_nuisance_presets_and_custom_list():
@@ -139,7 +164,7 @@ def test_build_model_emits_the_verified_second_level_and_edges():
 
 
 @pytest.mark.parametrize("bad", [
-    {"contrasts": []}, {"contrasts": {"pairs": {}}}, {"contrasts": {"auto": False, "pairs": ["x"]}},
+    {"contrasts": []}, {"contrasts": {"rows": {}}}, {"contrasts": {"auto": False, "rows": ["x"]}},
     {"recipes": {}}, {"recipes": ["x"]}, {"exclude": "b"}, {"exclude": [1]}, {"name": 5}, {"task": ["x"]},
 ])
 def test_malformed_choice_shapes_raise_wizard_error(bad):
@@ -151,16 +176,6 @@ def test_malformed_choice_shapes_raise_wizard_error(bad):
 def test_non_dict_choices_or_scan_raise_wizard_error(args):
     with pytest.raises(WizardError):
         build_model(*args)
-
-
-@pytest.mark.parametrize("pair", [
-    {"name": "x", "positive": ["trial_type.a"], "negative": ["trial_type.a", "trial_type.b"]},
-    {"name": "x", "positive": ["trial_type.a", "trial_type.a"], "negative": ["trial_type.b"]},
-    {"name": "x", "positive": ["trial_type.a"], "negative": ["trial_type.b", "trial_type.b"]},
-])
-def test_pair_overlap_or_repeat_is_rejected(pair):
-    with pytest.raises(WizardError):
-        build_model(choices(contrasts={"auto": False, "pairs": [pair]}), SCAN)
 
 
 def test_unknown_exclude_value_is_rejected():
@@ -603,11 +618,11 @@ def test_hyphenated_condition_split_renames_with_an_escaped_key():
     assert len(set(spm_names(node))) == len(spm_names(node))
 
 
-def test_pmod_on_one_split_regressor_and_pair_contrast():
+def test_pmod_on_one_split_regressor_and_row_contrast():
     recipe = {"id": "split_by_column", "condition": "item", "column": "response_validity"}
     pmod = {"id": "parametric_modulator", "regressor": "valid_item.valid_item", "column": "rt"}
-    pair = {"name": "valid_gt_invalid", "positive": ["valid_item.valid_item"], "negative": ["invalid_item.invalid_item"]}
-    node = run_node(build_model(choices(recipes=[recipe, pmod], contrasts={"auto": True, "pairs": [pair]}), SCAN))
+    row = {"Name": "valid_gt_invalid", "ConditionList": ["valid_item.valid_item", "invalid_item.invalid_item"], "Weights": [1, -1]}
+    node = run_node(build_model(choices(recipes=[recipe, pmod], contrasts={"auto": True, "rows": [row]}), SCAN))
     assert node["Model"]["Software"]["SPM"]["ParametricModulations"][0]["Conditions"] == ["valid_item.valid_item"]
     assert node["Contrasts"][-1]["ConditionList"] == ["valid_item.valid_item", "invalid_item.invalid_item"]
     assert "valid_item.valid_item:rt_mod^1" in [c["ConditionList"][0] for c in node["Contrasts"]]
@@ -619,19 +634,9 @@ def test_clashing_spm_condition_names_are_rejected():
         build_model(choices(recipes=[valid_only(keep_original=True), merge(["a", "b"], "valid_item")]), SCAN)
 
 
-def test_auto_false_without_pairs_is_rejected():
+def test_auto_false_without_rows_is_rejected():
     with pytest.raises(WizardError, match="no contrasts"):
-        build_model(choices(contrasts={"auto": False, "pairs": []}), SCAN)
-
-
-@pytest.mark.parametrize("pair", [
-    {"name": "x", "positive": [["trial_type.a"]], "negative": ["trial_type.b"]},
-    {"name": "x", "positive": [{"a": 1}], "negative": ["trial_type.b"]},
-    {"name": "x", "positive": ["trial_type.a"], "negative": [5]},
-])
-def test_pair_items_must_be_strings(pair):
-    with pytest.raises(WizardError):
-        build_model(choices(contrasts={"auto": False, "pairs": [pair]}), SCAN)
+        build_model(choices(contrasts={"auto": False, "rows": []}), SCAN)
 
 
 @pytest.mark.parametrize("bad", [{"id": 5}, {"id": ["valid_only"]}, {"id": {}}])
@@ -640,10 +645,10 @@ def test_recipe_id_must_be_a_string(bad):
         build_model(choices(recipes=[bad]), SCAN)
 
 
-def test_pair_item_error_does_not_say_recipe():
-    pair = {"name": "x", "positive": [5], "negative": ["trial_type.b"]}
+def test_contrast_row_error_does_not_say_recipe():
+    row = {"Name": "x", "ConditionList": [5], "Weights": [1]}
     with pytest.raises(WizardError) as e:
-        build_model(choices(contrasts={"auto": False, "pairs": [pair]}), SCAN)
-    assert "contrast positive" in str(e.value) and "recipe" not in str(e.value)
+        build_model(choices(contrasts={"auto": False, "rows": [row]}), SCAN)
+    assert "recipe" not in str(e.value)
     with pytest.raises(WizardError, match="recipe values"):
         build_model(choices(recipes=[{"id": "split_by_column", "condition": "item", "column": "response_validity", "values": [5]}]), SCAN)

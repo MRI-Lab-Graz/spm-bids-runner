@@ -8,6 +8,7 @@ state = {"regressors": ["column.value", ...], "instructions": [...], "pmods": [.
 import copy
 import csv
 import fnmatch
+import math
 import os
 import re
 from pathlib import Path
@@ -123,30 +124,45 @@ def _unknown_confounds(nuisance, scan):
             for n in nuisance if not fnmatch.filter(known, n)]
 
 
-def _run_contrasts(regressors, pmods, spec):
+def _modulator_terms(pmods):
+    """(regressor, modulator name, order, "<regressor>:<modulator>^<order>") per term, as bidspm names the parametric columns."""
+    return [(pm["Conditions"][0], pm["Name"], k, f"{pm['Conditions'][0]}:{pm['Name']}^{k}")
+            for pm in pmods for k in range(1, pm.get("PolynomialExpansion", 1) + 1)]
+
+
+def _contrast_row(row, columns):
+    """One user contrast {Name, ConditionList, Weights} as a t contrast; every message starts with 'contrast '."""
+    if not isinstance(row, dict):
+        raise WizardError("contrast row has the wrong type")
+    name, conds, weights = row.get("Name"), row.get("ConditionList"), row.get("Weights")
+    if not isinstance(name, str) or not NAME_RE.fullmatch(name):
+        raise WizardError(f"contrast name {name!r}: use letters, digits and underscores only")
+    if not isinstance(conds, list) or not conds or not all(isinstance(c, str) for c in conds):
+        raise WizardError(f"contrast {name!r} needs a list of conditions")
+    if not isinstance(weights, list) or len(weights) != len(conds):
+        raise WizardError(f"contrast {name!r} needs one weight per condition")
+    if not all(type(w) in (int, float) and math.isfinite(w) for w in weights):
+        raise WizardError(f"contrast {name!r} has a weight that is not a number")
+    if not any(weights):
+        raise WizardError(f"contrast {name!r}: every weight is 0")
+    unknown = [c for c in conds if c not in columns]
+    if unknown:
+        raise WizardError(f"contrast {name!r} uses {', '.join(unknown)}, which is not a regressor of the model")
+    if len(set(conds)) != len(conds):
+        raise WizardError(f"contrast {name!r} uses a condition twice")
+    return _t_contrast(name, conds, weights)
+
+
+def _run_contrasts(columns, regressors, pmods, spec):
     out = []
     _expect(spec, dict, "contrasts")
     if spec.get("auto", True):
         out += [_t_contrast(_contrast_name(r), [r], [1]) for r in regressors]
-        for pm in pmods:
-            ref = pm["Conditions"][0]
-            for k in range(1, pm.get("PolynomialExpansion", 1) + 1):  # no trailing _<digit>: bidspm warns it may break results
-                out.append(_t_contrast(f"{_contrast_name(ref)}_{pm['Name']}_{POLY_SUFFIX[k]}", [f"{ref}:{pm['Name']}^{k}"], [1]))
-    for pair in _expect(spec.get("pairs", []), list, "contrasts.pairs"):
-        _expect(pair, dict, "contrast pair")
-        name = _expect(pair.get("name") or "", str, "contrast name")
-        pos = _str_list_param("positive", pair.get("positive") or [], "contrast positive")
-        neg = _str_list_param("negative", pair.get("negative") or [], "contrast negative")
-        if not NAME_RE.fullmatch(name):
-            raise WizardError(f"contrast name {name!r}: use letters, digits and underscores only")
-        unknown = [r for r in pos + neg if r not in regressors]
-        if not pos or not neg or unknown:
-            raise WizardError(f"contrast {name!r} needs regressors on both sides" + (f"; unknown: {', '.join(unknown)}" if unknown else ""))
-        if len(set(pos + neg)) != len(pos + neg):
-            raise WizardError(f"contrast {name!r} uses a regressor twice")
-        out.append(_t_contrast(name, pos + neg, [1 / len(pos)] * len(pos) + [-1 / len(neg)] * len(neg)))
+        for ref, pm, k, term in _modulator_terms(pmods):  # no trailing _<digit>: bidspm warns it may break results
+            out.append(_t_contrast(f"{_contrast_name(ref)}_{pm}_{POLY_SUFFIX[k]}", [term], [1]))
+    out += [_contrast_row(row, columns) for row in _expect(spec.get("rows", []), list, "contrasts.rows")]
     if not out:
-        raise WizardError("the model has no contrasts; keep the automatic contrasts or add a pair")
+        raise WizardError("the model has no contrasts; keep the automatic contrasts or add a contrast")
     names = [c["Name"] for c in out]
     dupes = sorted({n for n in names if names.count(n) > 1})
     if dupes:
@@ -380,7 +396,12 @@ def build_model(choices, scan):
     nuisance = _nuisance(choices.get("nuisance", "none"), regressors)
     if isinstance(choices.get("nuisance"), list):
         state["warnings"] += _unknown_confounds(nuisance, scan)
-    contrasts = _run_contrasts(regressors, state["pmods"], choices.get("contrasts", {}))
+    columns = list(regressors) + [term for *_, term in _modulator_terms(state["pmods"])]
+    try:
+        contrasts = _run_contrasts(columns, regressors, state["pmods"], choices.get("contrasts", {}))
+    except WizardError as exc:
+        exc.columns = columns  # the wizard's contrast table marks the conditions a broken row still uses
+        raise
     spm = {"SerialCorrelation": "FAST"}  # lab default (as in studies/141*.json); bidspm's own default is AR(1)
     if state["pmods"]:
         spm["ParametricModulations"] = state["pmods"]
@@ -397,7 +418,7 @@ def build_model(choices, scan):
     model = {"Name": choices.get("name") or "wizard-model", "BIDSModelVersion": "1.0.0",
              "Description": "Generated by the model wizard.", "Input": {"task": [task]},
              "Nodes": [run, *second], "Edges": edges}
-    return {"model": model, "preview": {"regressors": list(regressors), "nuisance": nuisance, "contrasts": names,
+    return {"model": model, "preview": {"regressors": list(regressors), "nuisance": nuisance, "contrasts": names, "columns": columns,
                                         "transformations": state["instructions"], "warnings": state["warnings"]}}
 
 

@@ -153,9 +153,16 @@ class TestWizardPage(unittest.TestCase):
     def add_recipe(self, page, rid):
         add_recipe_card(page, rid)
 
-    def open_pairs(self, page):
+    def add_contrast(self, page, name="", **weights):
+        """Add a row on the Contrasts step and fill its name and weights (condition value -> text)."""
         wizard_go_to(page, "contrasts")
-        page.click("#wiz-pairs-details > summary")
+        page.click("#wiz-contrast-table .ct-add")
+        row = page.locator("#wiz-contrast-table .ct-row").last
+        if name:
+            row.locator(".ct-name").fill(name)
+        for cond, text in weights.items():
+            row.locator(f".ct-weight[data-condition='trial_type.{cond}']").fill(text)
+        return row
 
     def valid_item_then_pmod(self, page):
         self.add_recipe(page, "valid_only")
@@ -205,11 +212,10 @@ class TestWizardPage(unittest.TestCase):
     def test_a_late_build_response_does_not_wipe_typing(self):
         import time
         page = self.open_wizard()
-        self.open_pairs(page)
-        page.click("#wiz-add-pair")
+        self.add_contrast(page)
         page.route("**/api/wizard/build", lambda r: (time.sleep(0.6), r.continue_()))
         page.evaluate("document.querySelector('#wiz-conditions input[value=b]').click()")  # step 1 is hidden
-        box = page.locator("#wiz-pair-table input")
+        box = page.locator("#wiz-contrast-table .ct-name")
         box.click()
         box.press_sequentially("a_vs")
         page.wait_for_function("!document.getElementById('wiz-review').innerText.includes('trial_type.b')")
@@ -245,41 +251,54 @@ class TestWizardPage(unittest.TestCase):
 
     def test_a_comparison_broken_by_unticking_a_condition_does_not_trap_the_user(self):
         page = self.open_wizard()
-        wizard_go_to(page, "contrasts")
-        self.open_pairs(page)
-        page.click("#wiz-add-pair")
-        page.fill("#wiz-pair-table input", "a_vs_b")
-        page.locator("#wiz-pair-table select").nth(0).select_option("trial_type.a")
-        page.locator("#wiz-pair-table select").nth(1).select_option("trial_type.b")
+        self.add_contrast(page, "a_vs_b", a="1", b="-1")
+        page.wait_for_function("document.getElementById('wiz-review').innerText.includes('a_vs_b')")
         wizard_go_to(page, "task")
         page.uncheck("#wiz-conditions input[value=a]")
         page.wait_for_selector("#wiz-error:not([hidden])")
+        self.assertIn("contrast", page.inner_text("#wiz-error"))
 
         wizard_go_to(page, "contrasts")  # the step that holds the broken comparison must stay reachable
+        self.assertEqual(page.locator("#wiz-contrast-table th.ct-extra").inner_text(), "trial_type.a")
         page.click("[data-wiz-btn=review]")  # but a broken model is still not passed on to review/save
         self.assertIn('Finish "Contrasts" first', page.inner_text("#wiz-hint"))
 
-        page.click("#wiz-pair-table button[aria-label='Remove contrast']")
+        page.click("#wiz-contrast-table .ct-remove")
         wizard_go_to(page, "review")
 
-    def test_pair_table_adds_a_contrast(self):
+    def test_contrast_table_adds_a_contrast(self):
         page = self.open_wizard()
-        self.open_pairs(page)
-        page.click("#wiz-add-pair")
-        page.fill("#wiz-pair-table input", "a_vs_b")
-        page.locator("#wiz-pair-table select").nth(0).select_option("trial_type.a")
-        page.locator("#wiz-pair-table select").nth(1).select_option("trial_type.b")
+        bodies = self.build_bodies(page)
+        self.add_contrast(page, "a_vs_b", a="1", b="-1")
         page.wait_for_function("document.getElementById('wiz-review').innerText.includes('a_vs_b')")
+        self.assertEqual(bodies[-1]["choices"]["contrasts"]["rows"],
+                         [{"Name": "a_vs_b", "ConditionList": ["trial_type.a", "trial_type.b"], "Weights": [1, -1]}])
         self.assertEqual(self.errors, [])
+
+    def test_a_row_still_being_filled_is_not_sent_but_blocks_review_and_save(self):
+        page = self.open_wizard()
+        bodies = self.build_bodies(page)
+        target = self.root / "never_written_row.json"
+        page.evaluate(f"document.getElementById('wiz-save-path').value = {json.dumps(str(target))}")
+        row = self.add_contrast(page, "half")  # a name, no weight yet
+        page.wait_for_function("document.getElementById('wiz-hint').innerText.includes('weight')")
+        page.wait_for_function("wiz.edit === wiz.built")
+        self.assertTrue(bodies and all(b["choices"]["contrasts"]["rows"] == [] for b in bodies))
+        self.assertTrue(page.locator("#wiz-error").is_hidden())
+        page.click("[data-wiz-btn=review]")
+        self.assertIn('Finish "Contrasts" first', page.inner_text("#wiz-hint"))
+        page.evaluate("save()")
+        page.wait_for_function("document.getElementById('wiz-error').innerText.includes('contrast')")
+        self.assertFalse(any(b.get("save_path") for b in bodies))
+        self.assertFalse(target.exists())
+        row.locator(".ct-weight[data-condition='trial_type.a']").fill("1")
+        page.wait_for_function("document.getElementById('wiz-review').innerText.includes('half')")
+        wizard_go_to(page, "review")
 
     def test_next_right_after_editing_a_comparison_row_still_moves_on(self):
         # walkthrough finding 6: the first Next after an edit only said "Updating the preview" and stayed
         page = self.open_wizard()
-        self.open_pairs(page)
-        page.click("#wiz-add-pair")
-        page.fill("#wiz-pair-table input", "a_vs_b")
-        page.locator("#wiz-pair-table select").nth(0).select_option("trial_type.a")
-        page.locator("#wiz-pair-table select").nth(1).select_option("trial_type.b")
+        self.add_contrast(page, "a_vs_b", a="1", b="-1")
         page.click("#wiz-next")
         page.wait_for_selector("[data-wiz-btn=review][aria-current=step]", timeout=5000)
         self.assertEqual(self.errors, [])
@@ -324,22 +343,22 @@ class TestWizardPage(unittest.TestCase):
                                ".some(o => o.value === 'trial_type.b')")
         self.assertEqual(page.input_value("#wiz-recipes [data-param=regressor]"), "trial_type.a")
 
-    def test_deferred_rerender_runs_after_focus_leaves_pairs(self):
+    def test_deferred_rerender_runs_after_focus_leaves_the_contrast_table(self):
         import time
         page = self.open_wizard()
-        self.open_pairs(page)
-        page.click("#wiz-add-pair")
+        self.add_contrast(page)
         page.route("**/api/wizard/build", lambda r: (time.sleep(0.6), r.continue_()))
         page.evaluate("document.querySelector('#wiz-conditions input[value=b]').click()")  # step 1 is hidden
-        box = page.locator("#wiz-pair-table input")
+        box = page.locator("#wiz-contrast-table .ct-name")
         box.click()
         box.press_sequentially("zz")
         page.wait_for_function("!document.getElementById('wiz-review').innerText.includes('trial_type.b')")
         self.assertEqual(box.input_value(), "zz")
+        self.assertTrue(box.evaluate("e => e === document.activeElement"))
+        self.assertEqual(page.locator("#wiz-contrast-table th[title='trial_type.b']").count(), 1)  # not replaced while typing
         page.evaluate("document.activeElement.blur()")
-        page.wait_for_function("![...document.querySelectorAll('#wiz-pair-table select option')]"
-                               ".some(o => o.value === 'trial_type.b')")
-        self.assertEqual(page.locator("#wiz-pair-table input").input_value(), "zz")
+        page.wait_for_function("!document.querySelector(\"#wiz-contrast-table th[title='trial_type.b']\")")
+        self.assertEqual(page.locator("#wiz-contrast-table .ct-name").input_value(), "zz")
 
     def test_failed_scan_keeps_task_select_for_retry(self):
         page = self.browser.new_page()
@@ -513,11 +532,8 @@ class TestWizardPage(unittest.TestCase):
         self.assertFalse(page.evaluate("document.getElementById('wiz-nuisance-details').open"))
         self.assertTrue(page.locator("#wiz-nuisance-custom").is_hidden())
         wizard_go_to(page, "contrasts")
-        self.assertFalse(page.evaluate("document.getElementById('wiz-pairs-details').open"))
-        self.assertTrue(page.locator("#wiz-pair-table").is_hidden())
-        link = page.get_by_role("link", name="contrast builder")
-        self.assertTrue(link.is_visible())
-        self.assertTrue(link.get_attribute("href").endswith(f"/analysis/{self.project_id}#stage=model"))
+        self.assertTrue(page.locator("#wiz-contrast-table .ct-add").is_visible())
+        self.assertEqual(page.get_by_role("link", name="contrast builder").count(), 0)
         self.assertTrue(page.is_checked("#wiz-auto-contrasts"))
 
     def test_back_and_strip_jump(self):
