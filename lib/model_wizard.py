@@ -440,11 +440,16 @@ def bids_tasks(bids_dir):
     return sorted({p.name.split("_task-", 1)[1].split("_")[0].split(".")[0] for p in func_files(bids_dir) if "_task-" in p.name})
 
 
+def events_files(bids_dir, task):
+    """The subjects' events files of a task: sub-*_task-<t>[_*]_events.tsv (no physioevents, no ._ AppleDouble files)."""
+    return sorted(p for p in func_files(bids_dir)
+                  if p.name.startswith("sub-") and p.name.endswith("_events.tsv") and f"_task-{task}_" in p.name)
+
+
 def scan_events(bids_dir, task, max_files=300, max_values=200):
     """Union of every events column and value over all subjects of a task (plus a dataset-level events file)."""
     root = Path(bids_dir)
-    pattern = f"*task-{task}_*events.tsv"
-    files = sorted({p for p in func_files(root) if fnmatch.fnmatchcase(p.name, pattern)} | set(root.glob(f"task-{task}_events.tsv")))
+    files = sorted(set(events_files(root, task)) | set(root.glob(f"task-{task}_events.tsv")))
     values, numeric_bad, truncated, used, warnings, all_na = {}, set(), set(), 0, [], {}
     for path in files[:max_files]:
         try:

@@ -8,14 +8,13 @@ Column values: str, float (a number), None (bidspm's NaN: n/a or filtered out) o
 """
 import csv
 import fnmatch
-import glob
 import math
 import re
 import warnings as _warnings
 from itertools import product
 from pathlib import Path
 
-from lib.model_wizard import bids_tasks, func_files
+from lib.model_wizard import bids_tasks, events_files
 from lib.tsv import duplicates, read_tsv
 
 _NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?|[+-]?inf", re.I | re.A)  # what str2double reads, minus complex
@@ -46,9 +45,8 @@ def condition_counts(bids_dir, task, instructions):
     root = Path(bids_dir)
     if task not in bids_tasks(root):  # also keeps the file names below inside the dataset
         raise ValueError(f"task not found: {task}")
-    pattern = f"*task-{glob.escape(task)}_*events.tsv"
-    files = sorted(p for p in func_files(root) if fnmatch.fnmatchcase(p.name, pattern))
-    files = files or [p for p in [root / f"task-{task}_events.tsv"] if p.is_file()]
+    # ponytail: subject/session-level inherited events files (sub-01/sub-01_task-x_events.tsv) are not counted
+    files = events_files(root, task) or [p for p in [root / f"task-{task}_events.tsv"] if p.is_file()]
     warnings, notes, unknown, runs = [] if files else [f"no events files for task {task}"], {}, set(), []
     if len(files) > MAX_FILES:
         warnings.append(f"only the first {MAX_FILES} of {len(files)} events files are counted")
@@ -56,9 +54,13 @@ def condition_counts(bids_dir, task, instructions):
         try:
             out, unk, ws = apply_steps(read_columns(path), instructions)
         except (OSError, UnicodeError, ValueError, csv.Error) as e:
-            warnings.append(f"{path.name} is not counted: {e}")
+            reason = ("not UTF-8 text" if isinstance(e, UnicodeError) else
+                      getattr(e, "strerror", None) or str(e).removeprefix(f"{path}: "))
+            notes.setdefault(f"{reason}; not counted", []).append(path.name)
             continue
-        for w in ws + [f"{c}: {why}; its conditions are not counted" for c, why in unk.items()]:
+        if not any("no condition can be counted" in w for w in ws):  # else bidspm stops: its warning says it all
+            ws = ws + [f"{c}: {why}; its conditions are not counted" for c, why in unk.items()]
+        for w in ws:
             notes.setdefault(w, []).append(path.name)
         unknown |= set(unk)
         runs.append((path.name, out))
@@ -74,21 +76,24 @@ def condition_counts(bids_dir, task, instructions):
             writers.update((c, (n, name)) for c in written)
             not_final -= set(written)
 
-    rows, numeric, order = {}, set(), ["trial_type", *writers]  # ref -> {file: [row]}
+    rows, numeric, globs, order = {}, set(), {}, ["trial_type", *writers]  # ref -> {file: [row]}
     for fname, out in runs:
         for col, values in out.items():
             if col in unknown or any(fnmatch.fnmatchcase(col, u) for u in unknown if u.endswith("_*")) \
                     or not (col in order or any(type(v) is bool for v in values)):
                 continue
             for r, v in enumerate(values):
-                if v is True or type(v) is str:
+                if type(v) is str and ("*" in v or "?" in v):
+                    globs.setdefault(col, set()).add(v)
+                elif v is True or type(v) is str and v:
                     rows.setdefault(col if v is True else f"{col}.{v}", {}).setdefault(fname, []).append(r)
                 elif _is_number(v):
                     numeric.add(col)
-    for c in sorted(numeric):
-        warnings.append(f"{c} holds numbers; its values are not offered as conditions")
+    warnings += [f"numeric values in {c} are not offered" for c in sorted(numeric)]
+    warnings += [f"values of {c} with * or ? ({', '.join(sorted(v)[:3])}) are not offered: bidspm reads them as "
+                 f"name patterns, so their trials cannot be counted" for c, v in globs.items()]
     for c, (n, name) in writers.items():
-        if c not in unknown and c not in numeric and any(c in out for _, out in runs) \
+        if c not in unknown and c not in numeric and c not in globs and any(c in out for _, out in runs) \
                 and not any(r == c or r.startswith(c + ".") for r in rows):
             warnings.append(f"step {n} ({name}) leaves no trials in {c}")
 

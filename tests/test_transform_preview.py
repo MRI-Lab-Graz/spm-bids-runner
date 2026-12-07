@@ -285,3 +285,41 @@ def test_factor_unknown_in_one_file_is_not_counted_in_others(tmp_path):
     steps = [{"Name": "Filter", "Input": ["accuracy"], "Query": "flag==[[:lower:]]+"}, {"Name": "Factor", "Input": ["accuracy"]}]
     res = condition_counts(bids, "x", steps)
     assert not any(r.startswith("accuracy_") for r in by_ref(res)), by_ref(res)
+
+
+def test_only_events_files_are_runs(tmp_path):
+    from lib.model_wizard import scan_events
+    bids, _ = two_runs(tmp_path, RUN1)
+    func = bids / "sub-01" / "func"
+    (func / "sub-01_task-x_run-1_recording-c_physioevents.tsv").write_text("onset\tduration\tcol\n1\t1\tz\n")
+    (func / "._sub-01_task-x_run-1_events.tsv").write_bytes(b"\x00\x05\x16\x07garbage")
+    res = condition_counts(bids, "x", [])
+    assert res["runs"] == 1 and res["warnings"] == []
+    assert scan_events(bids, "x")["files"] == 1
+
+
+def test_unreadable_files_warn_once_by_reason(tmp_path):
+    bids, _ = two_runs(tmp_path, *["onset\tduration\ttrial_type\n1\t1\ta#b\n"] * 4)
+    res = condition_counts(bids, "x", [])
+    assert res["runs"] == 0 and len(res["warnings"]) == 1
+    assert "4 files" in res["warnings"][0] and "not counted" in res["warnings"][0] and str(bids) not in res["warnings"][0]
+
+
+def test_glob_and_empty_values_are_not_offered(tmp_path):
+    bids, _ = two_runs(tmp_path, "onset\tduration\ttrial_type\n1\t1\ta*\n2\t1\tab\n3\t1\twhat?\n4\t1\t\n")
+    res = condition_counts(bids, "x", [])
+    assert [c["ref"] for c in res["conditions"]] == ["trial_type.ab"]
+    assert len(res["warnings"]) == 1 and "a*" in res["warnings"][0] and "pattern" in res["warnings"][0]
+
+
+def test_bidspm_failing_gives_one_warning(tmp_path):
+    bids, _ = two_runs(tmp_path, RUN1)
+    steps = [{"Name": "Filter", "Input": ["trial_type"], "Query": "trial_type==congruent", "Output": ["c"]},
+             {"Name": "Filter", "Input": ["trial_type"], "Query": "c==congruent", "Output": ["d"]}]
+    res = condition_counts(bids, "x", steps)
+    assert res["conditions"] == [] and len(res["warnings"]) == 1 and "bidspm stops" in res["warnings"][0]
+
+
+def test_numeric_values_warn(tmp_path):
+    bids, _ = two_runs(tmp_path, "onset\tduration\ttrial_type\n1\t1\t1\n2\t1\t2\n")
+    assert condition_counts(bids, "x", [])["warnings"] == ["numeric values in trial_type are not offered"]
