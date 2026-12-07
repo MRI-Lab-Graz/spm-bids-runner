@@ -1,0 +1,9 @@
+onset	duration	trial_type	accuracy	response_time
+1	0.5	congruent	correct	0.25
+3	0.5	congruent	incorrect	0.35
+5	0.5	congruent_x	correct	0.3
+7	0.5	incongruent	correct	0.45
+9	0.5	congruent	correct	n/a
+11	0.5	incongruent	incorrect	0.123456789
+13	0.5	congruent	correct	0.18
+15	0.5	incorrect	correct	1234.5678
