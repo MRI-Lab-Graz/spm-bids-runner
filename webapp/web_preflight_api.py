@@ -14,6 +14,7 @@ The stream ends after the terminal event.
 import json
 import logging
 import os
+import re
 import tempfile
 import threading
 import time
@@ -21,7 +22,8 @@ import uuid
 
 from flask import Flask, Response, jsonify, request, stream_with_context
 
-from lib.preflight import remember, run_preflight_from_config, signature, validator_error
+from lib.config import DEFAULT_DOCKER_IMAGE
+from lib.preflight import docker_status, remember, run_preflight_from_config, signature, validator_error
 
 log = logging.getLogger(__name__)
 MAX_FINISHED_JOBS = 20
@@ -144,7 +146,18 @@ def _from_index():
         return 0
 
 
-def register_preflight_routes(app: Flask) -> None:
+def register_preflight_routes(app: Flask, get_project_manager=None) -> None:
+    @app.route('/api/docker-status')
+    def api_docker_status():
+        # the image is the project's or the default, never taken from the request
+        project_id = request.args.get('project_id', '')
+        project = None
+        if get_project_manager and re.fullmatch(r'[\w-]+', project_id):  # a query value may hold "../"
+            project = get_project_manager().load_project(project_id)
+        if project is None:
+            return jsonify(docker_status('docker', DEFAULT_DOCKER_IMAGE))
+        return jsonify(docker_status(project.config.container_type, project.config.docker_image or DEFAULT_DOCKER_IMAGE))
+
     @app.route('/api/preflight', methods=['POST'])
     def api_preflight():
         data = request.get_json(silent=True)

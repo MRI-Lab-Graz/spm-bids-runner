@@ -105,11 +105,6 @@ class TestAnalysisPageInBrowser(unittest.TestCase):
         page.wait_for_function("document.getElementById('validation-result').innerText.trim().length > 0 "
                                "&& !document.getElementById('validation-result').innerText.includes('Validating')",
                                timeout=10000)
-        # with a project open, "Load config" points the user to the Projects page (an alert)
-        messages = []
-        page.once("dialog", lambda d: (messages.append(d.message), d.dismiss()))
-        page.click("#btn-load-config")
-        self.assertTrue(messages and "Projects page" in messages[0], messages)
         self.assertEqual(self.errors, [])
 
     def test_path_equivalence_helpers(self):

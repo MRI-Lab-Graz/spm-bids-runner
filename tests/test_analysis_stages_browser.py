@@ -13,7 +13,7 @@ KEPT_IDS = ["input-WD", "input-BIDS_DIR", "input-DERIVATIVES_DIR", "input-FMRIPR
             "btn-preflight", "validator-mode", "preflight-panel", "preflight-note", "model-validation-status",
             "analysis-model-workspace-section", "smooth", "stats", "pilot", "stats_workers", "run_node_name",
             "input-docker_image", "estimation_engine", "btn-save-start", "btn-save-only", "btn-run-cached",
-            "btn-stop", "btn-load-config", "run-issues-row", "terminal", "validation-result", "path-alerts"]
+            "btn-stop", "run-issues-row", "terminal", "validation-result", "path-alerts"]
 
 
 @unittest.skipUnless(chromium_available(), "Playwright + Chromium not available")
@@ -272,6 +272,24 @@ class TestAnalysisStages(unittest.TestCase):
         self.assertIn("model.json", page.inner_text("[data-stage-btn=model]"))
         self.assertIn("bids", page.inner_text("[data-stage-btn=folders]"))
         self.assertEqual(page.inner_text("[data-stage-btn=run] .stage-btn-summary").strip(), "")
+
+    def test_filled_steps_are_ticked_also_after_the_current_one(self):
+        page = self.open_page()
+        for name in ("folders", "options"):
+            go_to_stage(page, name)
+            for step in ("folders", "model", "options", "run"):
+                done = "done" in page.get_attribute(f"[data-stage-btn={step}]", "class").split()
+                self.assertEqual(done, step not in (name, "run"), f"{step} while on {name}")
+                if done:
+                    self.assertTrue(page.inner_text(f"[data-stage-btn={step}] .stage-btn-summary").strip(), step)
+
+    def test_an_unfilled_step_is_not_ticked(self):
+        tmp = Path(self.tmp.name)
+        pid = post_json(self.base + "/api/projects", {"name": "no-model", "config": {
+            "bids_folder": str(tmp / "bids"), "tasks": ["motor"]}})["project"]["id"]
+        page = self.open_page(pid)
+        self.assertEqual(page.input_value("#input-MODELS_FILE"), "")
+        self.assertNotIn("done", page.get_attribute("[data-stage-btn=model]", "class").split())
 
     def test_summary_is_rendered_as_text(self):
         page = self.open_page()
