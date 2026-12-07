@@ -492,17 +492,17 @@ const READONLY_MODEL_PATHS = [
 
                 const hint = document.createElement('span');
                 hint.className = 'small text-muted me-auto';
-                hint.textContent = 'Use Contrast Builder for user-friendly contrast editing.';
+                hint.textContent = 'Edit these contrasts as a weight table.';
 
                 const openBtn = document.createElement('button');
                 openBtn.type = 'button';
                 openBtn.className = 'btn btn-sm btn-outline-primary';
-                openBtn.innerHTML = '<i class="fas fa-puzzle-piece me-1"></i>Open Contrast Builder';
+                openBtn.innerHTML = '<i class="fas fa-table me-1"></i>Open contrast table';
                 openBtn.addEventListener('click', () => {
                     if (typeof window.openContrastBuilder === 'function') {
                         window.openContrastBuilder(nodeIdx);
                     } else {
-                        alert('Contrast Builder not ready — please wait for the page to finish loading.');
+                        alert('Contrast table not ready — please wait for the page to finish loading.');
                     }
                 });
 
