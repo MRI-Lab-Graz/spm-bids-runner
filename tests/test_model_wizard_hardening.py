@@ -28,7 +28,8 @@ def test_custom_nuisance_rejects_intercept_and_condition_references(bad):
 def test_custom_nuisance_equal_to_a_regressor_is_rejected():
     with pytest.raises(WizardError, match="regressor"):
         build_model(choices(nuisance=["trial_type.a"]), SCAN)
-    result = build_model(choices(recipes=[{"id": "merge_rename", "sources": ["a", "b"], "target": "ab"}], nuisance=["ab", "csf"]), SCAN)
+    conditions = {"runs": 1, "warnings": [], "conditions": [{"ref": "trial_type.ab", "zero_runs": 0, "default": True}]}
+    result = build_model(choices(nuisance=["ab", "csf"]), SCAN, conditions)
     assert "ab" in x_of(result)  # a bare name is a confound column, not the regressor trial_type.ab
 
 
@@ -54,10 +55,17 @@ def test_route_reads_confound_columns_for_a_custom_list(tmp_path):
 
 
 def test_route_adds_scan_warnings_to_the_preview(tmp_path):
-    bids, fmriprep = make_trees(tmp_path, events="onset\tduration\ttrial_type\ttrial_type\n1\t1\ta\tb\n5\t1\tb\tb\n")
+    bids, fmriprep = make_trees(tmp_path, events='onset\tduration\ttrial_type\tnote\n1\t1\ta\t"x"\n5\t1\tb\t"y"\n')
     body = {"bids_dir": str(bids), "fmriprep_dir": str(fmriprep), "space": "MNI", "preflight": False, "choices": choices()}
     warnings = app.test_client().post("/api/wizard/build", json=body).get_json()["preview"]["warnings"]
-    assert any("duplicate column trial_type" in w for w in warnings)
+    assert any("wrapped in quotes" in w for w in warnings)
+
+
+def test_events_bidspm_cannot_read_give_a_400_that_says_why(tmp_path):
+    bids, fmriprep = make_trees(tmp_path, events="onset\tduration\ttrial_type\ttrial_type\n1\t1\ta\tb\n5\t1\tb\tb\n")
+    body = {"bids_dir": str(bids), "fmriprep_dir": str(fmriprep), "space": "MNI", "preflight": False, "choices": choices()}
+    res = app.test_client().post("/api/wizard/build", json=body)
+    assert res.status_code == 400 and "repeated column names" in res.get_json()["error"]
 
 
 # ---- M10 (relaxed after review: only what really fails is refused) -----------------------------
@@ -70,7 +78,7 @@ def test_non_ascii_only_value_gets_a_clear_contrast_name_message():
         build_model(choices(), UNI)
     msg = str(exc.value)
     assert "'é'" in msg and "contrast name" in msg and "MATLAB" not in msg
-    assert "rename it in the events" in msg and "Merge" in msg and "uncheck it in step 1" in msg
+    assert "rename it in the events" in msg and "Replace" in msg and "untick it" in msg
 
 
 @pytest.mark.parametrize("value", ["a b", "x.y", "naïve", "a/b"])
@@ -88,26 +96,14 @@ def test_values_that_sanitise_to_the_same_contrast_name_are_still_caught():
                        scan_with("a b", "a_b"))["preview"]["regressors"] == ["trial_type.a b", "trial_type.a_b"]
 
 
-def test_excluded_unsupported_condition_does_not_block():
-    result = build_model(choices(exclude=["é"]), UNI)
+def test_unticked_unsupported_condition_does_not_block():
+    result = build_model(choices(regressors=["trial_type.a", "trial_type.b"]), UNI)
     assert result["preview"]["regressors"] == ["trial_type.a", "trial_type.b"]
 
 
 def test_unsupported_value_without_auto_contrasts_builds():
     result = build_model(choices(contrasts={"auto": False, "rows": [{"Name": "p", "ConditionList": ["trial_type.a", "trial_type.b"], "Weights": [1, -1]}]}), UNI)
     assert "trial_type.é" in result["preview"]["regressors"]
-
-
-@pytest.mark.parametrize("recipe", [
-    {"id": "valid_only", "condition": "a b", "column": "response_validity", "value": "valid"},
-    {"id": "split_by_column", "condition": "a b", "column": "response_validity"},
-    {"id": "merge_rename", "sources": ["a b"], "target": "t"},
-])
-def test_value_reaching_a_filter_or_replace_is_rejected_naming_the_recipe(recipe):
-    with pytest.raises(WizardError) as exc:
-        build_model(choices(recipes=[recipe]), scan_with("a b", "b"))
-    msg = str(exc.value)
-    assert "'a b'" in msg and recipe["id"] in msg and "uncheck it in step 1" in msg
 
 
 def test_hyphen_and_underscore_values_are_fine():
