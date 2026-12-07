@@ -9,6 +9,7 @@ import pytest
 
 from spm_bids_runner_gui import app
 from lib.model_wizard import scan_events
+from lib.transform_preview import condition_counts
 from tests.preflight_support import make_trees
 
 
@@ -22,17 +23,16 @@ def paths(tmp_path, **kw):
 
 
 def choices(**over):
-    return {"task": "x", "name": "m", "recipes": [], "nuisance": "motion6", "exclude": [],
-            "contrasts": {"auto": True, "rows": []}, **over}
+    return {"task": "x", "name": "m", "nuisance": "motion6", "contrasts": {"auto": True, "rows": []}, **over}
 
 
-def test_scan_returns_tasks_columns_catalog_and_presets(tmp_path):
+def test_scan_returns_tasks_columns_and_presets(tmp_path):
     res = post("/api/wizard/scan", paths(tmp_path))
     data = res.get_json()
     assert res.status_code == 200 and data["tasks"] == ["x"] and data["task"] == "x"
     assert set(data["columns"]["trial_type"]) == {"a", "b"}
     assert "trans_x" in data["confound_columns"]
-    assert {r["id"] for r in data["catalog"]} >= {"valid_only", "split_by_column", "merge_rename", "parametric_modulator"}
+    assert "catalog" not in data
     assert "motion6" in data["nuisance_presets"]
 
 
@@ -60,15 +60,15 @@ def test_build_preflight_flags_a_missing_confound_column(tmp_path):
 
 
 def test_build_wizard_error_is_a_400(tmp_path):
-    res = post("/api/wizard/build", {**paths(tmp_path), "choices": choices(recipes=[{"id": "nope"}])})
-    assert res.status_code == 400 and "unknown recipe" in res.get_json()["error"]
+    res = post("/api/wizard/build", {**paths(tmp_path), "choices": choices(regressors=["trial_type.nope"])})
+    assert res.status_code == 400 and "trial_type.nope" in res.get_json()["error"]
 
 
 def test_build_null_optional_keys_equal_omitted(tmp_path):
     p = {**paths(tmp_path), "space": "MNI"}
-    nulls = post("/api/wizard/build", {**p, "choices": choices(exclude=None, recipes=None, contrasts=None)})
+    nulls = post("/api/wizard/build", {**p, "choices": choices(transformations=None, regressors=None, modulators=None, contrasts=None)})
     omitted = choices()
-    for k in ("exclude", "recipes", "contrasts"):
+    for k in ("contrasts",):
         del omitted[k]
     plain = post("/api/wizard/build", {**p, "choices": omitted})
     assert nulls.status_code == 200 and nulls.get_json()["model"] == plain.get_json()["model"]
@@ -151,16 +151,46 @@ MULTI = ("onset\tduration\ttrial_type\tresponse_validity\trt\n"
          "1\t1\titem\tvalid\t0.5\n5\t1\titem\tinvalid\t0.6\n9\t1\tb\tvalid\t0.7\n")
 
 
-def test_valid_only_and_split_build_through_real_scan(tmp_path):
+def test_steps_and_ticked_regressors_build_through_the_route(tmp_path):
     p = paths(tmp_path, events=MULTI)
-    recipes = [{"id": "valid_only", "condition": "item", "column": "response_validity", "value": "valid"},
-               {"id": "split_by_column", "condition": "b", "column": "response_validity", "values": ["valid"]}]
-    scan = post("/api/wizard/scan", p).get_json()
-    assert scan["numeric"] == ["rt"] and scan["truncated"] == [] and scan["events_files"] == 1
-    assert "response_validity" in scan["columns"]
-    for r in recipes:
-        res = post("/api/wizard/build", {**p, "choices": choices(nuisance="none", recipes=[r])})
-        assert res.status_code == 200, res.get_json()
+    steps = [{"Name": "Filter", "Input": ["trial_type"], "Query": "response_validity==valid", "Output": ["valid"]}]
+    res = post("/api/wizard/build", {**p, "preflight": False, "choices": choices(
+        nuisance="none", transformations=steps, regressors=["valid.item", "trial_type.b"],
+        modulators=[{"regressor": "valid.item", "column": "rt"}])})
+    assert res.status_code == 200, res.get_json()
+    run = res.get_json()["model"]["Nodes"][0]
+    assert run["Transformations"]["Instructions"] == steps and run["Model"]["X"] == ["valid.item", "trial_type.b", 1]
+
+
+def test_build_defaults_to_the_counted_ticks(tmp_path):
+    steps = [{"Name": "Filter", "Input": ["trial_type"], "Query": "trial_type==a", "Output": ["only_a"]}]
+    res = post("/api/wizard/build", {**paths(tmp_path), "preflight": False, "choices": choices(nuisance="none", transformations=steps)})
+    assert res.get_json()["preview"]["regressors"] == ["trial_type.b", "only_a.a"]
+
+
+def test_a_ref_bidspm_cannot_count_says_why_through_the_route(tmp_path):
+    p = paths(tmp_path, events="onset\tduration\ttrial_type\n1\t1\t1\n5\t1\t2\n")
+    res = post("/api/wizard/build", {**p, "preflight": False, "choices": choices(nuisance="none", regressors=["trial_type.1"])})
+    assert res.status_code == 400 and "numeric values in trial_type" in res.get_json()["error"]
+
+
+def test_a_step_without_a_name_is_400_before_counting(tmp_path):
+    with mock.patch("webapp.web_wizard_api.condition_counts") as counts:
+        res = post("/api/wizard/build", {**paths(tmp_path), "preflight": False,
+                                         "choices": choices(transformations=[{"Input": "trial_type"}])})
+    assert res.status_code == 400 and "Name" in res.get_json()["error"]
+    counts.assert_not_called()
+
+
+def test_warm_builds_do_not_recount_unless_the_steps_change(tmp_path):
+    body = {**paths(tmp_path), "choices": choices(nuisance="none"), "preflight": False}
+    steps = [{"Name": "Filter", "Input": ["trial_type"], "Query": "trial_type==a", "Output": ["only_a"]}]
+    with mock.patch("webapp.web_wizard_api.condition_counts", wraps=condition_counts) as spy:
+        post("/api/wizard/build", body)
+        post("/api/wizard/build", body)
+        assert spy.call_count == 1
+        post("/api/wizard/build", {**body, "choices": choices(nuisance="none", transformations=steps)})
+        assert spy.call_count == 2
 
 
 def test_condition_in_one_subject_only_is_offered(tmp_path):
@@ -168,14 +198,6 @@ def test_condition_in_one_subject_only_is_offered(tmp_path):
     f = tmp_path / "bids/sub-02/func/sub-02_task-x_events.tsv"
     f.write_text(f.read_text() + "9\t1\trare\n")
     assert "rare" in post("/api/wizard/scan", p).get_json()["columns"]["trial_type"]
-
-
-def test_truncated_trial_type_adds_preview_warning(tmp_path):
-    p = paths(tmp_path)
-    with mock.patch("webapp.web_wizard_api.scan_events",
-                    return_value={"columns": {"trial_type": ["a", "b"]}, "numeric": [], "files": 1, "truncated": ["trial_type"]}):
-        res = post("/api/wizard/build", {**p, "choices": choices(nuisance="none")})
-    assert any("trial_type has more than" in w for w in res.get_json()["preview"]["warnings"])
 
 
 def test_preflight_exception_is_json_500(tmp_path):
@@ -255,7 +277,7 @@ def test_a_build_does_not_leak_a_cached_scan_between_folders(tmp_path):
 
 def test_files_truncated_adds_preview_warning(tmp_path):
     with mock.patch("webapp.web_wizard_api.scan_events", return_value={
-            "columns": {"trial_type": ["a"]}, "numeric": [], "files": 300, "truncated": [], "files_truncated": True}):
+            "columns": {"trial_type": ["a"]}, "numeric": [], "files": 300, "files_truncated": True}):
         res = post("/api/wizard/build", {**paths(tmp_path), "choices": choices(nuisance="none"), "preflight": False})
     assert any("only the first 300" in w for w in res.get_json()["preview"]["warnings"])
 
@@ -272,9 +294,9 @@ def test_save_failure_is_json_400(tmp_path):
     assert res.status_code == 400 and "could not save" in res.get_json()["error"]
 
 
-def test_malformed_contrast_rows_and_recipe_id_are_400_through_the_route(tmp_path):
+def test_malformed_contrast_rows_and_step_names_are_400_through_the_route(tmp_path):
     bad_row = {"Name": "x", "ConditionList": [{"a": 1}], "Weights": [1]}
-    for ch in (choices(contrasts={"auto": True, "rows": [bad_row]}), choices(recipes=[{"id": {}}])):
+    for ch in (choices(contrasts={"auto": True, "rows": [bad_row]}), choices(transformations=[{"Name": {}}])):
         res = post("/api/wizard/build", {**paths(tmp_path), "choices": ch, "preflight": False})
         assert res.status_code == 400
 
@@ -297,6 +319,36 @@ def test_scan_returns_the_resolved_folders_for_a_tilde_path(tmp_path, monkeypatc
 def test_a_contrast_error_returns_the_design_columns(tmp_path):
     row = {"Name": "x", "ConditionList": ["trial_type.b"], "Weights": [1]}
     res = post("/api/wizard/build", {**paths(tmp_path), "preflight": False,
-                                     "choices": choices(exclude=["b"], contrasts={"auto": False, "rows": [row]})})
+                                     "choices": choices(regressors=["trial_type.a"], contrasts={"auto": False, "rows": [row]})})
     assert res.status_code == 400 and res.get_json()["error"].startswith("contrast ")
     assert res.get_json()["columns"] == ["trial_type.a"]
+
+
+def test_transform_conditions_route(tmp_path):
+    p = paths(tmp_path)
+    steps = [{"Name": "Filter", "Input": ["trial_type"], "Query": "trial_type==a", "Output": ["only_a"]}]
+    res = post("/api/transform/conditions", {"bids_dir": p["bids_dir"], "task": "x", "instructions": steps})
+    assert res.status_code == 200
+    body = res.get_json()
+    assert body["runs"] == 1 and body["warnings"] == []
+    assert {c["ref"]: c["default"] for c in body["conditions"]} == {"trial_type.a": False, "trial_type.b": True, "only_a.a": True}
+
+
+@pytest.mark.parametrize("instructions", [None, "x", [1], [{"Name": "Filter"}, []]])
+def test_transform_conditions_bad_instructions_is_400(tmp_path, instructions):
+    res = post("/api/transform/conditions", {"bids_dir": paths(tmp_path)["bids_dir"], "task": "x", "instructions": instructions})
+    assert res.status_code == 400
+
+
+def test_transform_conditions_missing_folder_or_task(tmp_path):
+    assert post("/api/transform/conditions", {"bids_dir": str(tmp_path / "nope"), "task": "x", "instructions": []}).status_code == 404
+    bids = paths(tmp_path)["bids_dir"]
+    for task in ("nope", "../x", None):
+        assert post("/api/transform/conditions", {"bids_dir": bids, "task": task, "instructions": []}).status_code == 400
+
+
+def test_a_count_error_during_the_build_is_json_400(tmp_path):
+    # the task can vanish between the cached scan and the count; that is the same 400 the conditions route gives
+    with mock.patch("webapp.web_wizard_api.condition_counts", side_effect=ValueError("task not found: x")):
+        res = post("/api/wizard/build", {**paths(tmp_path), "choices": choices(nuisance="none"), "preflight": False})
+    assert res.status_code == 400 and res.get_json()["error"] == "task not found: x"

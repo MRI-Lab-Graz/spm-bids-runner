@@ -1,12 +1,12 @@
 // model_wizard_steps.js -- the stepper of the model wizard (strip, Next gating, summaries). Classic script loaded
-// before model_wizard.js; it uses that file's globals (wiz, $, isComplete, nuisanceChoice) only when called, and
+// before model_wizard.js; it uses that file's globals (wiz, $, tickedRefs, nuisanceChoice) only when called, and
 // exposes just window.WizardSteps.
 // ---- steps --------------------------------------------------------------------------------------
 // Same conventions as the analysis page strip (static/js/analysis_stages.js): done/current/upcoming buttons with a
 // one-line summary, aria-current="step", Next with aria-disabled and a visible reason, focus to the heading.
 (function () {
-const STEPS = ['task', 'recipes', 'nuisance', 'contrasts', 'review'];
-    const TITLES = {task: 'Task and conditions', recipes: 'Recipes', nuisance: 'Nuisance regressors', contrasts: 'Contrasts', review: 'Review and save'};
+const STEPS = ['task', 'transform', 'regressors', 'nuisance', 'contrasts', 'review'];
+    const TITLES = {task: 'Task', transform: 'Transform', regressors: 'Regressors', nuisance: 'Nuisance regressors', contrasts: 'Contrasts', review: 'Review and save'};
     const stepIndex = (name) => STEPS.indexOf(name);
 
     // Why a step cannot be left yet, or null.
@@ -14,25 +14,28 @@ const STEPS = ['task', 'recipes', 'nuisance', 'contrasts', 'review'];
     // strict is used when the user tries to move on: the preview must also match the current choices.
     function blocker(name, strict = false) {
         if (!wiz.scan) return wiz.scanError ? 'The study scan failed. Fix the problem or pick another task to continue.' : 'Scanning the study...';
-        const boxes = [...$('wiz-conditions').querySelectorAll('input')];
-        if ((boxes.length && !boxes.some((b) => b.checked)) || (wiz.preview && !wiz.preview.regressors.length)) {
-            return 'No regressor left. Keep at least one condition to continue.';
+        // Nothing ticked: the build fails for that reason alone, which is the Regressors step's business, not the earlier ones'.
+        if (wiz.counts && !tickedRefs().length) {
+            return stepIndex(name) < stepIndex('regressors') ? null : 'No regressor left. Tick at least one condition to continue.';
         }
         // A contrast row still being filled in is not sent to the build; its problem blocks leaving the step instead.
         const rowProblems = name === 'contrasts' ? wiz.table?.problems() || [] : [];
         if (rowProblems.length) return rowProblems[0];
-        // A contrast error (e.g. a comparison whose condition was unticked) is fixed on the Contrasts step, so it
-        // only blocks leaving that step; any other build error blocks every step.
-        if (wiz.buildError && (name === 'contrasts' || !wiz.contrastError)) return 'The current choices do not build. See the message above.';
-        if (name === 'recipes' && wiz.recipes.some((r) => !isComplete(r))) return 'Finish or remove the incomplete recipe to continue.';
+        // A build error is about the choices from Regressors on, so Task and Transform can always be left (a new step
+        // can untick a modulated condition). A contrast error (e.g. a comparison whose condition was unticked) is fixed on
+        // the Contrasts step, so it only blocks leaving that step.
+        if (wiz.buildError && stepIndex(name) >= stepIndex('regressors') && (name === 'contrasts' || !wiz.contrastError)) {
+            return 'The current choices do not build. See the message above.';
+        }
         if (strict && wiz.edit !== wiz.built) return UPDATING;
         return null;
     }
 
     function summary(name) {
         const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
-        if (name === 'task') return `${$('wiz-task').value} · ${n($('wiz-conditions').querySelectorAll('input:checked').length, 'condition', 'conditions')}`;
-        if (name === 'recipes') return wiz.recipes.length ? n(wiz.recipes.length, 'recipe', 'recipes') : 'none';
+        if (name === 'task') return $('wiz-task').value;
+        if (name === 'transform') return wiz.instructions.length ? n(wiz.instructions.length, 'step', 'steps') : 'none';
+        if (name === 'regressors') return n(tickedRefs().length, 'regressor', 'regressors');
         if (name === 'nuisance') {
             const v = nuisanceChoice();
             const label = typeof v === 'string' ? v : 'custom';
@@ -42,12 +45,13 @@ const STEPS = ['task', 'recipes', 'nuisance', 'contrasts', 'review'];
         return '';
     }
 
+    // A step is ticked whenever it is filled in, before or after the current one (as on the analysis page strip).
     function renderStage() {
         const cur = stepIndex(wiz.step);
         document.querySelectorAll('[data-wiz-step]').forEach((s) => s.classList.toggle('stage-hidden', s.dataset.wizStep !== wiz.step));
         document.querySelectorAll('[data-wiz-btn]').forEach((btn) => {
             const name = btn.dataset.wizBtn;
-            const done = stepIndex(name) < cur && !blocker(name);
+            const done = name !== wiz.step && name !== 'review' && !blocker(name);
             btn.classList.toggle('current', name === wiz.step);
             btn.classList.toggle('done', done);
             btn.classList.toggle('upcoming', name !== wiz.step && !done);

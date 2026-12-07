@@ -1,9 +1,7 @@
 """Model wizard: build a BIDS-StatsModel from the scanned events/confounds plus the user's choices.
 
-Pure functions, no Flask: scan_events reads the events files, build_model turns the user's choices into a model. Recipes are
-small functions registered in RECIPES that rewrite the working state:
-state = {"regressors": ["column.value", ...], "instructions": [...], "pmods": [...], "warnings": [...],
-         "columns": {column: [values]}, "numeric": {columns}}.
+Pure functions, no Flask: scan_events reads the events files, build_model turns the user's choices (transformer steps,
+ticked regressors, modulators, nuisance, contrasts) into a model.
 """
 import copy
 import csv
@@ -23,16 +21,9 @@ NUISANCE_PRESETS = {
     "motion24": MOTION6 + [f"{n}_{s}" for s in ("derivative1", "power2", "derivative1_power2") for n in MOTION6],
     "motion6_fd": MOTION6 + ["framewise_displacement"],
 }
-POLY_SUFFIX = {1: "lin", 2: "quad", 3: "cub"}  # the parametric_modulator recipe allows orders 1-3
-RECIPES = {}
-RECIPE_CATALOG = []
+POLY_SUFFIX = {1: "lin", 2: "quad", 3: "cub"}  # modulators allow orders 1-3
 NA = {"n/a", "N/A", "nan", "NaN", ""}
-# Names end up in Filter queries (bids-matlab get_query splits on ==, ~=, <, >, >=, <=; the right side is an
-# anchored regex) and in output field names (coerce_fieldname strips everything but [A-Za-z0-9_]); '.' would
-# also corrupt the "<column>.<value>" regressor name. So only word characters are allowed, plus '-' in
-# conditions and values (a literal in the regex; the query keeps it, output names are coerced like bids-matlab).
-UNSAFE = re.compile(r"[^A-Za-z0-9_]")
-UNSAFE_HYPHEN_OK = re.compile(r"[^A-Za-z0-9_-]")
+UNSAFE = re.compile(r"[^A-Za-z0-9_]")  # a modulator column is read by its field name
 
 
 class WizardError(ValueError):
@@ -44,14 +35,11 @@ def _t_contrast(name, conditions, weights):
 
 
 def _contrast_name(ref):
-    head, _, tail = ref.partition(".")
-    if head == tail:  # renamed split regressor "<out>.<out>"
-        ref = head
     name = re.sub(r"[^A-Za-z0-9_]+", "_", ref.removeprefix("trial_type.")).strip("_")
     if not name:
         value = ref.removeprefix("trial_type.")
         raise WizardError(f"trial_type value {value!r} has no ASCII letter, digit or underscore characters, so no contrast name can be derived from it; "
-                          f"rename it in the events file, rename/merge it with the Merge recipe, or uncheck it in step 1")
+                          f"rename it in the events file or with a Replace step, or untick it")
     return name
 
 
@@ -171,255 +159,117 @@ def _run_contrasts(columns, regressors, pmods, spec):
 
 
 
-def _coerce(name):
-    return re.sub(r"[^A-Za-z0-9_]", "", name)
-
-
-def catalog():
-    return copy.deepcopy(RECIPE_CATALOG)
-
-
-def recipe(id, title, description, params):
-    def register(fn):
-        RECIPES[id] = fn
-        RECIPE_CATALOG.append({"id": id, "title": title, "description": description, "params": params})
-        return fn
-    return register
-
-
-def _str_param(label, value, what=None):
-    return _expect(value, str, what or f"recipe {label}")
-
-
-def _str_list_param(label, value, what=None):
-    _expect(value, list, what or f"recipe {label}")
-    for v in value:
-        _str_param(label, v, what)
-    return value
-
-
-def _bool_param(label, value):
-    return _expect(False if value is None else value, bool, f"recipe {label}")
-
-
-def _safe(label, value, hyphen=False, step="this"):
-    if not value or (UNSAFE_HYPHEN_OK if hyphen else UNSAFE).search(value) or not _coerce(value):
-        allowed = "letters, digits, underscores and hyphens" if hyphen else "letters, digits and underscores"
-        raise WizardError(f"{label} {value!r} cannot be used in the {step} recipe (its filter query and output names support only {allowed}); rename it in the events file or uncheck it in step 1")
-
-
-def _need_condition(state, condition):
-    if f"trial_type.{condition}" not in state["regressors"]:
-        raise WizardError(f"condition {condition!r} is not available (unknown, excluded, or already used by an earlier recipe)")
-
-
-def _release(state, ref):
-    """Drop a regressor consumed by a recipe; a parametric modulator on it would be left dangling."""
-    if any(ref in pm["Conditions"] for pm in state["pmods"]):
-        raise WizardError(f"{ref!r} has a parametric modulator, so it cannot be merged, renamed or split away afterwards; add the modulator last")
-    state["regressors"].remove(ref)
-
-
-def _first_filter(state, condition):
-    out = f"trial_{_coerce(condition)}"
-    instruction = {"Name": "Filter", "Input": "trial_type", "Query": f"trial_type=={condition}", "Output": out}
-    if instruction in state["instructions"]:
-        if any(i["Name"] == "Replace" and i["Input"] == "trial_type" for i in state["instructions"][state["instructions"].index(instruction):]):
-            raise WizardError(f"the filter for {condition!r} predates a merge/rename and would miss the merged rows; put that recipe before the earlier one")
-        return out
-    if out in state["columns"] or any(i.get("Output") == out for i in state["instructions"]):
-        raise WizardError(f"the output name {out!r} clashes with an events column or another recipe")
-    state["instructions"].append(instruction)
-    return out
-
-
-def _second_filter(state, source, column, value, condition, rename):
-    out = f"{_coerce(value)}_{_coerce(condition)}"
-    if out[0].isdigit():  # field names must not start with a digit; checked in Octave (see task-3 report)
-        out = "v" + out
-    if out in state["columns"] or any(i.get("Output") == out for i in state["instructions"]):
-        raise WizardError(f"the output name {out!r} clashes with an events column or another recipe")
-    state["instructions"].append({"Name": "Filter", "Input": source, "Query": f"{column}=={value}", "Output": out})
-    if not rename:
-        return f"{out}.{condition}"
-    # bidspm names the SPM condition after the part behind the first '.', so give every split regressor its own cell value
-    state["instructions"].append({"Name": "Replace", "Input": out, "Output": out,
-                                  "Replace": [{"key": f"^{re.escape(condition)}$", "value": out}]})
-    return f"{out}.{out}"
-
-
-def _split(state, condition, column, values, keep_original, step):
-    _str_param("condition", condition)
-    _str_param("column", column)
-    _str_list_param("values", values)
-    keep_original = _bool_param("keep_original", keep_original)
-    values = list(dict.fromkeys(values))
-    _need_condition(state, condition)
-    if column == "trial_type" or column not in state["columns"]:
-        raise WizardError(f"column {column!r} is not an events column that can split a condition")
-    if not values:
-        raise WizardError(f"column {column!r} has no values to split by")
-    unknown = [v for v in values if v not in state["columns"][column]]
-    if unknown:
-        raise WizardError(f"column {column!r} has no value {', '.join(map(repr, unknown))}")
-    _safe("column", column, step=step)
-    for label, v in [("condition", condition)] + [("value", v) for v in values]:
-        _safe(label, v, hyphen=True, step=step)
-    source = _first_filter(state, condition)
-    rename = keep_original or len(values) > 1
-    state["regressors"] += [_second_filter(state, source, column, v, condition, rename) for v in values]
-    if not keep_original:
-        _release(state, f"trial_type.{condition}")
-
-
-@recipe("valid_only", "Only valid/correct trials",
-        "Model only the trials of one condition where a column has a given value (e.g. response_validity == valid).",
-        [{"name": "condition", "kind": "condition", "label": "Condition", "required": True},
-         {"name": "column", "kind": "column", "label": "Column", "required": True},
-         {"name": "value", "kind": "value", "label": "Keep rows where it equals", "required": True},
-         {"name": "keep_original", "kind": "bool", "label": "Keep the original condition too", "required": False}])
-def valid_only(state, p):
-    _split(state, p.get("condition"), p.get("column"), [p.get("value")], p.get("keep_original"), "valid_only")
-    others = [v for v in state["columns"][p["column"]] if v != p["value"] and v not in NA]
-    if others and not p.get("keep_original"):
-        state["warnings"].append(f"{p['condition']}: trials with {p['column']} = {', '.join(others)} are not modelled")
-
-
-@recipe("split_by_column", "Split a condition by a column",
-        "One regressor per value of a column (e.g. item -> valid_item / invalid_item).",
-        [{"name": "condition", "kind": "condition", "label": "Condition", "required": True},
-         {"name": "column", "kind": "column", "label": "Column", "required": True},
-         {"name": "values", "kind": "values", "label": "Values (default: all)", "required": False},
-         {"name": "keep_original", "kind": "bool", "label": "Keep the original condition too", "required": False}])
-def split_by_column(state, p):
-    column = _str_param("column", p.get("column"))
-    values = p.get("values")
-    if values is None:
-        if column in state["numeric"]:
-            raise WizardError(f"column {column!r} is numeric; choose the values to split by explicitly (or use the parametric modulator recipe)")
-        values = [v for v in state["columns"].get(column, []) if v not in NA]
-    _split(state, p.get("condition"), column, values, p.get("keep_original"), "split_by_column")
-
-
-@recipe("merge_rename", "Merge or rename conditions",
-        "Combine several trial_type values into one regressor, or rename a single one.",
-        [{"name": "sources", "kind": "conditions", "label": "Conditions", "required": True},
-         {"name": "target", "kind": "text", "label": "New name", "required": True}])
-def merge_rename(state, p):
-    sources = list(dict.fromkeys(_str_list_param("sources", p.get("sources"))))
-    target = _str_param("target", p.get("target"))
-    if not sources:
-        raise WizardError("pick at least one condition to merge or rename")
-    for s in sources:
-        _need_condition(state, s)
-        _safe("condition", s, hyphen=True, step="merge_rename")
-    _safe("new name", target, hyphen=True, step="merge_rename")
-    ref = f"trial_type.{target}"
-    if ref not in state["regressors"]:
-        if target in state["columns"]["trial_type"]:
-            raise WizardError(f"new name {target!r} is a condition that is excluded or already used by an earlier recipe; merging into it would model those events twice")
-        for r in state["regressors"]:
-            cond = r.removeprefix("trial_type.")
-            if r.startswith("trial_type.") and r != f"trial_type.{target}" and _coerce(cond) == _coerce(target) and cond not in sources:
-                raise WizardError(f"new name {target!r} clashes with {cond!r} once output names are coerced; choose another name")
-    elif any(ref in pm["Conditions"] for pm in state["pmods"]):
-        raise WizardError(f"{ref!r} has a parametric modulator, so nothing can be merged into it; add the modulator last")
-    state["instructions"].append({"Name": "Replace", "Input": "trial_type", "Output": "trial_type",
-                                  "Replace": [{"key": f"^{re.escape(s)}$", "value": target} for s in sources]})
-    for s in sources:
-        _release(state, f"trial_type.{s}")
-    if f"trial_type.{target}" not in state["regressors"]:
-        state["regressors"].append(f"trial_type.{target}")
-
-
-@recipe("parametric_modulator", "Parametric modulator",
-        "Modulate a regressor by a numeric events column (e.g. RT or a rating); SPM mean-centres it.",
-        [{"name": "regressor", "kind": "regressor", "label": "Regressor", "required": True},
-         {"name": "column", "kind": "numeric_column", "label": "Numeric column", "required": True},
-         {"name": "polynomial", "kind": "int", "label": "Polynomial order (1-3)", "required": False}])
-def parametric_modulator(state, p):
-    ref = _str_param("regressor", p.get("regressor"))
-    column = _str_param("column", p.get("column"))
-    poly = 1 if p.get("polynomial") is None else p["polynomial"]  # 0 must be rejected, not defaulted
-    if ref not in state["regressors"]:
-        raise WizardError(f"regressor {ref!r} is not available (unknown, or removed by an earlier recipe)")
-    if column not in state["numeric"]:
+def _modulator(m, regressors, numeric, pmods):
+    """One {regressor, column, polynomial} as a ParametricModulations entry, named <column>_mod[<n>]."""
+    _expect(m, dict, "modulator")
+    ref, column = _expect(m.get("regressor"), str, "modulator regressor"), _expect(m.get("column"), str, "modulator column")
+    poly = 1 if m.get("polynomial") is None else m["polynomial"]  # 0 must be rejected, not defaulted
+    if ref not in regressors:
+        raise WizardError(f"regressor {ref!r} of the parametric modulator is not ticked")
+    if column not in numeric:
         raise WizardError(f"column {column!r} is not a numeric events column")
     if UNSAFE.search(column):
         raise WizardError(f"column {column!r}: bidspm reads the modulator by its field name, so only letters, digits and underscores work; rename the column in the events first")
     if not isinstance(poly, int) or isinstance(poly, bool) or not 1 <= poly <= 3:
         raise WizardError("polynomial order must be 1, 2 or 3")
     name, n = f"{column}_mod", 1
-    while any(m["Name"] == name for m in state["pmods"]):
+    while any(pm["Name"] == name for pm in pmods):
         n += 1
         name = f"{column}_mod{n}"
     pm = {"Name": name, "Conditions": [ref], "Values": [column]}
     if poly > 1:
         pm["PolynomialExpansion"] = poly
-    state["pmods"].append(pm)
+    return pm
 
 
-def build_model(choices, scan):
+def transformation_steps(choices):
+    """The transformer instructions of the choices; each needs a text Name (bidspm looks the transformer up by it)."""
+    out = _expect(choices.get("transformations", []), list, "transformations")
+    for n, step in enumerate(out, 1):
+        if not isinstance(step, dict) or not isinstance(step.get("Name"), str) or not step["Name"]:
+            raise WizardError(f"transformation step {n} has no Name")
+    return out
+
+
+def _not_offered(ref, conditions):
+    """Why a ref is not among the counted conditions, from the counts' warnings about its column."""
+    column = re.compile(rf"(?<![\w.]){re.escape(ref.split('.', 1)[0])}(?!\w)")
+    why = [w for w in conditions["warnings"] if column.search(w) or "no condition can be counted" in w]
+    return WizardError(f"regressor {ref!r} is not a condition the events give after the transformations"
+                       + (f": {'; '.join(why)}" if why else f" (they give {', '.join(c['ref'] for c in conditions['conditions'][:10])})"))
+
+
+def build_model(choices, scan, conditions=None):
+    """The model for the choices. conditions: lib.transform_preview.condition_counts of the task and the steps;
+    None = the scanned trial_type values, uncounted."""
     _expect(choices, dict, "choices")
     _expect(scan, dict, "scan")
     task = choices.get("task")
     if task not in scan.get("tasks", []):
         raise WizardError(f"task {task!r} was not found in the dataset (found: {', '.join(scan.get('tasks', [])) or 'none'})")
-    conditions = scan.get("columns", {}).get("trial_type", [])
-    if not conditions:
-        raise WizardError(f"the events of task-{task} have no trial_type values; the wizard needs a trial_type column")
-    exclude = _expect(choices.get("exclude", []), list, "exclude")
-    if not all(isinstance(e, str) for e in exclude):
-        raise WizardError("exclude must be a list of trial_type values")
-    if set(exclude) - set(conditions):
-        raise WizardError(f"cannot exclude unknown trial_type values: {', '.join(sorted(set(exclude) - set(conditions)))}")
+    if conditions is None:
+        conditions = {"runs": 0, "warnings": [], "conditions": [
+            {"ref": f"trial_type.{v}", "zero_runs": 0, "default": True} for v in scan.get("columns", {}).get("trial_type", [])]}
+    offered = {c["ref"]: c for c in conditions["conditions"]}
+    if not offered:
+        raise WizardError(f"the events of task-{task} give no conditions; the wizard needs a trial_type column (or a step that makes conditions)"
+                          + "".join(f"; {w}" for w in conditions["warnings"]))
     name = _expect(choices.get("name") or "", str, "name")
     if len(name) > 200 or any(ord(ch) < 32 or ord(ch) == 127 for ch in name):  # a label: any text, but one printable line
         raise WizardError("name must be a single line of at most 200 characters")
-    recipes = _expect(choices.get("recipes", []), list, "recipes")
-    state = {"regressors": [f"trial_type.{c}" for c in conditions if c not in exclude], "instructions": [],
-             "pmods": [], "warnings": [], "columns": scan["columns"], "numeric": set(scan.get("numeric", []))}
-    for recipe in recipes:
-        fn = RECIPES.get(_str_param("id", _expect(recipe, dict, "recipe").get("id")))
-        if fn is None:
-            raise WizardError(f"unknown recipe {recipe.get('id')!r}")
-        fn(state, recipe)
-    regressors = state["regressors"]
+    instructions = transformation_steps(choices)
+    regressors = choices.get("regressors")
+    if regressors is None:
+        regressors = [r for r, c in offered.items() if c["default"]]
+    if not isinstance(regressors, list) or not all(isinstance(r, str) for r in regressors):
+        raise WizardError("regressors must be a list of conditions")
+    regressors = list(dict.fromkeys(regressors))
     if not regressors:
-        raise WizardError("the model has no regressors left")
+        raise WizardError("the model has no regressors; tick at least one condition")
+    for r in regressors:
+        if r not in offered:
+            raise _not_offered(r, conditions)
     seen = {}
     for r in regressors:
-        spm_name = r.split(".", 1)[1]
+        spm_name = r.split(".", 1)[-1]
         if spm_name in seen:
-            raise WizardError(f"{seen[spm_name]!r} and {r!r} would get the same name ({spm_name!r}) in SPM; rename or merge one of them")
+            raise WizardError(f"{seen[spm_name]!r} and {r!r} would get the same name ({spm_name!r}) in SPM; untick one, "
+                              f"or add a Replace step that gives the values of one of them another name")
         seen[spm_name] = r
+    warnings = list(conditions["warnings"])
+    warnings += [f"{r} has no trials in {offered[r]['zero_runs']} of {conditions['runs']} runs (e.g. {', '.join(offered[r]['zero_examples'])})"
+                 for r in regressors if offered[r]["zero_runs"]]
+    pmods = []
+    numeric = set(scan.get("numeric", []))
+    for m in _expect(choices.get("modulators", []), list, "modulators"):
+        pmods.append(_modulator(m, regressors, numeric, pmods))
     nuisance = _nuisance(choices.get("nuisance", "none"), regressors)
     if isinstance(choices.get("nuisance"), list):
-        state["warnings"] += _unknown_confounds(nuisance, scan)
-    columns = list(regressors) + [term for *_, term in _modulator_terms(state["pmods"])]
+        warnings += _unknown_confounds(nuisance, scan)
+    columns = list(regressors) + [term for *_, term in _modulator_terms(pmods)]
     try:
-        contrasts = _run_contrasts(columns, regressors, state["pmods"], choices.get("contrasts", {}))
+        contrasts = _run_contrasts(columns, regressors, pmods, choices.get("contrasts", {}))
     except WizardError as exc:
         exc.columns = columns  # the wizard's contrast table marks the conditions a broken row still uses
         raise
     spm = {"SerialCorrelation": "FAST"}  # lab default (as in studies/141*.json); bidspm's own default is AR(1)
-    if state["pmods"]:
-        spm["ParametricModulations"] = state["pmods"]
+    if pmods:
+        spm["ParametricModulations"] = pmods
     run = {"Level": "Run", "Name": "run_level", "GroupBy": ["run", "subject"],
            "Model": {"Type": "glm", "X": regressors + [1] + nuisance,
                      "HRF": {"Variables": list(regressors), "Model": "spm"},
                      "Options": {"HighPassFilterCutoffHz": 0.0078, "Mask": {"desc": ["brain"], "suffix": ["mask"]}},
                      "Software": {"SPM": spm}},
            "Contrasts": contrasts}
-    if state["instructions"]:
-        run["Transformations"] = {"Transformer": "bidspm", "Instructions": state["instructions"]}
+    if instructions:
+        run["Transformations"] = {"Transformer": "bidspm", "Instructions": instructions}
     names = [c["Name"] for c in contrasts]
     second, edges = second_level_nodes(contrasts)
     model = {"Name": choices.get("name") or "wizard-model", "BIDSModelVersion": "1.0.0",
              "Description": "Generated by the model wizard.", "Input": {"task": [task]},
              "Nodes": [run, *second], "Edges": edges}
     return {"model": model, "preview": {"regressors": list(regressors), "nuisance": nuisance, "contrasts": names, "columns": columns,
-                                        "transformations": state["instructions"], "warnings": state["warnings"]}}
+                                        "transformations": instructions, "warnings": warnings}}
 
 
 def func_files(bids_dir):
@@ -440,12 +290,20 @@ def bids_tasks(bids_dir):
     return sorted({p.name.split("_task-", 1)[1].split("_")[0].split(".")[0] for p in func_files(bids_dir) if "_task-" in p.name})
 
 
-def scan_events(bids_dir, task, max_files=300, max_values=200):
+def events_files(bids_dir, task):
+    """The subjects' events files of a task: sub-*_task-<t>[_*]_events.tsv (no physioevents, no ._ AppleDouble files)."""
+    return sorted(p for p in func_files(bids_dir)
+                  if p.name.startswith("sub-") and p.name.endswith("_events.tsv") and f"_task-{task}_" in p.name)
+
+
+MAX_FILES = 300  # events files read per task by the scan and the counts
+
+
+def scan_events(bids_dir, task, max_files=MAX_FILES):
     """Union of every events column and value over all subjects of a task (plus a dataset-level events file)."""
     root = Path(bids_dir)
-    pattern = f"*task-{task}_*events.tsv"
-    files = sorted({p for p in func_files(root) if fnmatch.fnmatchcase(p.name, pattern)} | set(root.glob(f"task-{task}_events.tsv")))
-    values, numeric_bad, truncated, used, warnings, all_na = {}, set(), set(), 0, [], {}
+    files = sorted(set(events_files(root, task)) | set(root.glob(f"task-{task}_events.tsv")))
+    values, numeric_bad, used, warnings, all_na = {}, set(), 0, [], {}
     for path in files[:max_files]:
         try:
             cols, rows = read_tsv(path)
@@ -469,16 +327,11 @@ def scan_events(bids_dir, task, max_files=300, max_values=200):
                     float(val)
                 except ValueError:
                     numeric_bad.add(col)
-                if val in seen:
-                    continue
-                if len(seen) >= max_values:
-                    truncated.add(col)
-                else:
-                    seen.add(val)
-    warnings += [f"column {c} is n/a in every row of {len(f)} events file(s) (e.g. {f[0]}); a Filter on it (recipes 'Only valid/correct trials', "
-                 f"'Split a condition by a column') crashes those subjects in bidspm: exclude them or fix the events"
+                seen.add(val)
+    warnings += [f"column {c} is n/a in every row of {len(f)} events file(s) (e.g. {f[0]}); a Filter on it "
+                 f"crashes those subjects in bidspm: exclude them or fix the events"
                  for c, f in sorted(all_na.items()) if values.get(c)]  # columns without any value are not offered
     return {"files_truncated": len(files) > max_files, "all_na_files": {c: len(f) for c, f in sorted(all_na.items())},
             "columns": {c: sorted(v) for c, v in values.items()},
             "numeric": sorted(c for c, v in values.items() if v and c not in numeric_bad),
-            "files": used, "truncated": sorted(truncated), "warnings": warnings}
+            "files": used, "warnings": warnings}

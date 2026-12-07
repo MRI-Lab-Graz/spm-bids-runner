@@ -6,7 +6,7 @@
         const alertImpl = config.alertImpl || window.alert.bind(window);
         const nuisanceRegressorRx = config.nuisanceRegressorRx || /$^/;
         const getParticipantsInfo = config.getParticipantsInfo || (() => ({}));
-        const normalizeStringArray = config.normalizeStringArray || ((value) => (Array.isArray(value) ? value.map(String) : []));
+        const normalizeStringArray = (value) => (Array.isArray(value) ? value.map(String) : []);
 
         let cbNodeIdx = 0;
         let table = null;

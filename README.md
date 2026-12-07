@@ -294,34 +294,38 @@ everything on Run). The run controls and the readiness check are in the last sta
 
 "New model" on the analysis page opens a wizard that builds a first-level BIDS Stats Model from the events files of your
 project, so common models need no hand-written JSON. It is a one-step-at-a-time stepper with a live summary rail; Next is blocked
-with a reason when the input of a step is incomplete. Five steps:
+with a reason when the input of a step is incomplete. Six steps:
 
-1. **Task and conditions**: pick the task; the wizard scans the events files (`trial_type` values and other columns) of all subjects. Uncheck conditions here to exclude them from the model.
-2. **Recipes**: a gallery of four recipe cards (below); click one to add it. Recipes are applied in order.
-3. **Nuisance**: a confound preset (e.g. motion6) or a custom comma-separated list of confound columns.
-4. **Contrasts**: generated automatically (one per condition) plus simple pairs.
-5. **Review and save**: shows the generated names live; "Check readiness" runs the preflight for the proposed model (it is slow on large studies, so the live preview skips it); saving does not repeat it.
+1. **Task**: pick the task.
+2. **Transform** (optional): "Open the Transformer Builder" builds bidspm transformer steps (`Filter`, `Replace`,
+   `Concatenate`, ...), chained in order; Apply brings them back to the wizard. Skip it to model the `trial_type` values as they are.
+3. **Regressors**: every condition the events give after the steps, with its trials in total and per run (runs without
+   trials are marked and warned about). Tick the ones to model; nobody types `column.value`. Parametric modulators (a numeric
+   column, polynomial order 1-3) are added here.
+4. **Nuisance**: a confound preset (e.g. motion6) or a custom comma-separated list of confound columns.
+5. **Contrasts**: "One contrast per regressor", plus a weight table: one column per regressor, one row per contrast, empty = 0.
+6. **Review**: name the model and its save path; the summary rail is what is saved; "Check readiness" runs the preflight for the proposed model (it is slow on large studies, so the live preview skips it); saving does not repeat it.
 
-Recipes:
+Two regressors that SPM would give the same name (the part after the first `.`) are refused, with the fix: untick one, or add a
+`Replace` step that renames the values of one of them.
 
-- `valid_only`: keep only some trials, e.g. `response_validity == valid`
-- `split_by_column`: split a condition by a column, e.g. split `item` by `response_validity`
-- `merge_rename`: merge conditions, e.g. `a, b -> ab`
-- `parametric_modulator`: modulate a regressor, e.g. `RT`, polynomial order 1-3; add it last: a later recipe that would consume the modulated regressor is rejected
+`Filter` queries in the Transformer Builder:
 
-Name rules: letters, digits and underscore only; `-` is also allowed in condition and value names. Values that start with a digit
-get a `v` prefix in the generated column names (`2` becomes `v2`).
-
-Splits with more than one value (or with the original kept) rename the split cells to the output column, so each regressor is a different condition in SPM (e.g. `valid_item.valid_item` and `invalid_item.invalid_item`); a single-value split keeps `valid_item.item`.
+- No quotes: `trial_type==congruent`. bidspm treats quotes as part of the value, so nothing would match; Apply refuses them.
+- Text values are matched as anchored regular expressions (`.`, `(`, `+` are pattern characters).
+- Query original columns only: a query on a column an earlier step already filtered makes bidspm fail. Chain filters by
+  filtering the earlier output and querying an original column, e.g. `Filter` `trial_type` with `trial_type==congruent_correct`
+  into `fast_cc`, then `Filter` `fast_cc` with `response_time>0.2`.
 
 The readiness verdict is shown in the review step before saving. Saving is still allowed when preflight reports data problems (for example events
 missing for one subject), so you can fix the data afterwards.
 
-Contrasts are the basics only (auto + simple pairs). For anything else (weighted, F-contrasts, ...) save the model and open it in
-the model editor, whose contrast builder is the advanced path.
+On the analysis page, the model editor's Contrasts dialog uses the same weight table (F contrasts with several rows are shown
+read-only and kept). After applying the Transformer Builder there, the conditions its steps make are listed with trial counts;
+"Add to model" puts the ticked ones into `Model.X` and `HRF.Variables`. Removing an old regressor stays your edit in the
+design-matrix panel.
 
-Out of scope: editing existing models in the wizard (use the editor), group-level steps, per-trial split, recipes beyond these
-four, SESSION/RUN selection, and showing transformed TSV rows (the preview shows names only).
+Out of scope: editing existing models in the wizard (use the editor), group-level steps, SESSION/RUN selection.
 
 ## Configuration
 

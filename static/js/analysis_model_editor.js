@@ -153,7 +153,6 @@ var {
     getDefaultConditionTokenForPath,
     getEdgeAvailableContrastNames,
     getIncomingContrastNamesForNode,
-    getSuggestedConditionTermsForNode,
     getTransformerModelXRegressorsForNode
 } = createModelHelperApi({
     getModelDraft: () => modelEditorDraft,
