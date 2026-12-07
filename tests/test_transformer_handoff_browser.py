@@ -198,6 +198,22 @@ class TestTransformerHandoff(unittest.TestCase):
         self.page.click('#op-1 .val-pill[data-val="1.5"]')
         self.assertEqual(self.page.input_value('#op-1 input[data-field="Query"]'), "trial_type==1.5")
 
+    def test_value_pills_refuse_several_numbers_and_a_dotted_number_among_text(self):
+        self.open_filter_pills("1", "2", "1.5", "b")
+        query = '#op-1 input[data-field="Query"]'
+        cases = (("1", "2", "bidspm cannot filter a number column on several values; "
+                            "use one value or a range such as >= with a second Filter step."),
+                 ("b", "1.5", '"1.5" contains characters bidspm reads as a pattern; type the query by hand.'))
+        for first, second, warning in cases:
+            with self.subTest(second=second):
+                self.page.fill(query, "")
+                self.page.select_option("#op-1 .query-col-select", "trial_type")  # re-renders the pills from the query
+                self.page.click(f'#op-1 .val-pill[data-val="{first}"]')
+                self.page.click(f'#op-1 .val-pill[data-val="{second}"]')
+                self.assertEqual(self.page.input_value(query), f"trial_type=={first}")
+                self.assertNotIn("active", self.page.get_attribute(f'#op-1 .val-pill[data-val="{second}"]', "class").split())
+                self.assertEqual(self.page.inner_text("#scan-status"), warning)
+
     def test_apply_with_a_threshold_without_bounds_is_refused_not_dropped(self):
         self.open_analysis_editor()
         self.go_to_builder()

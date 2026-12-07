@@ -809,12 +809,20 @@
             pill.classList.toggle('active');
             const nowSelected = Array.from(pillsDiv.querySelectorAll('.val-pill.active'))
               .map(b => b.dataset.val);
-            // bidspm reads a text value as an anchored regex; preflight and the domain inference compare literally,
-            // so such a value is not escaped but left for the user to type.
-            const pattern = nowSelected.find(v => !Number.isFinite(Number(v)) && /[.*+?^$()[\]{}|\\]/.test(v));
-            if (pattern !== undefined) {
+            // bidspm reads a text value as an anchored regex (preflight and the domain inference compare literally, so
+            // nothing is escaped) and crashes on several values of a number column. A single number is compared as one.
+            const isNumber = v => Number.isFinite(Number(v));
+            const several = nowSelected.length > 1;
+            const pattern = nowSelected.find(v => (several || !isNumber(v)) && /[.*+?^$()[\]{}|\\]/.test(v));
+            let warning = '';
+            if (several && nowSelected.every(isNumber)) {
+              warning = 'bidspm cannot filter a number column on several values; use one value or a range such as >= with a second Filter step.';
+            } else if (pattern !== undefined) {
+              warning = `"${pattern}" contains characters bidspm reads as a pattern; type the query by hand.`;
+            }
+            if (warning) {
               pill.classList.toggle('active');
-              setStatus(`"${pattern}" contains characters bidspm reads as a pattern; type the query by hand.`, 'warning');
+              setStatus(warning, 'warning');
               return;
             }
             queryInput.value = buildEqualityQuery(col, nowSelected);
