@@ -103,7 +103,7 @@ def test_confounds_page_mentions_the_checks_the_readiness_check_makes():
 def test_events_page_covers_columns_inheritance_and_checks():
     text = (SRC / "prerequisites" / "events.md").read_text()
     for needle in ("onset", "duration", "trial_type", "task-<task>_events.tsv", "n/a", "tab-separated",
-                   "negative onset", "split_by_column"):
+                   "negative onset", "Transformer Builder"):
         assert needle in text, needle
 
 
