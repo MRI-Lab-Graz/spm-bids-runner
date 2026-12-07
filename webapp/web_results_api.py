@@ -48,6 +48,7 @@ def register_results_routes(app, *, get_project_manager):
     @app.route('/api/results/<project_id>/analysis')
     def results_analysis(project_id):
         return with_analysis(project_id, lambda project, folder, a: {
+            'tfce': (folder / a / 'tfce.json').is_file(),
             'contrasts': results_viewer.list_contrasts(folder / a),
             'design': results_viewer.design_matrix(folder / a)})
 

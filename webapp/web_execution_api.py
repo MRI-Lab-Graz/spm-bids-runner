@@ -125,6 +125,10 @@ def register_execution_routes(
         if validator_problem:
             return jsonify({'error': validator_problem}), 400
 
+        n_perm = data.get('n_perm')
+        if n_perm is not None and (type(n_perm) is not int or not 1 <= n_perm <= 100_000):
+            return jsonify({'error': 'n_perm must be a whole number between 1 and 100000'}), 400
+
         workers = data.get('stats_workers')
         if workers not in (None, '') and (not isinstance(workers, int) or isinstance(workers, bool) or workers < 1):
             return jsonify({'error': 'stats_workers must be a whole number of at least 1'}), 400
@@ -241,6 +245,8 @@ def register_execution_routes(
             command.extend(['--estimation-engine', data['estimation_engine']])
         if workers not in (None, ''):
             command.extend(['--stats-workers', str(workers)])
+        if n_perm is not None and 'tfce' in actions:
+            command.extend(['--n-perm', str(n_perm)])
         bms_model_files = data.get('bms_model_files') or []
         if bms_model_files:
             command.extend(['--models'] + bms_model_files)
