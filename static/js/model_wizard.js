@@ -1,7 +1,7 @@
 // model_wizard.js -- renders the wizard form and collects choices. All logic lives in lib/model_wizard.py
 // (/api/wizard/scan, /api/wizard/build). Server strings go in via textContent/DOM nodes, never innerHTML.
 const WIZ = window.SPM_BIDS_RUNNER_WIZARD_CONTEXT;
-const wiz = {step: 'task', scanError: false, buildError: false, contrastError: false, edit: 0, built: 0, scan: null, preview: null, model: null, checked: null, runSeq: 0, recipes: [], pairs: [], timer: null, seq: 0, scanSeq: 0, optKey: null, uid: 0, pathEdited: false, nameEdited: false};
+const wiz = {step: 'task', scanError: false, buildError: false, contrastError: false, edit: 0, built: 0, scan: null, preview: null, model: null, checked: null, runSeq: 0, recipes: [], table: null, columns: null, colKey: null, timer: null, seq: 0, scanSeq: 0, optKey: null, uid: 0, pathEdited: false, nameEdited: false};
 const $ = (id) => document.getElementById(id);
 
 function el(tag, props = {}, ...kids) {
@@ -54,12 +54,19 @@ function markIncomplete() {
     });
 }
 
+// A row still being filled in (no name, no weight, a cell that is not a number) is not sent: problems() blocks the step.
+function contrastRows() {
+    return (wiz.table?.getContrasts() || [])
+        .filter((c) => c.Name && c.Weights.length && c.Weights.every(Number.isFinite))
+        .map(({Name, ConditionList, Weights}) => ({Name, ConditionList, Weights}));
+}
+
 function collectChoices() {
     return {
         task: $('wiz-task').value, name: $('wiz-name').value.trim(), exclude: excluded(),
         recipes: wiz.recipes.filter(isComplete).map((r) => ({id: r.id, ...r.params})),
         nuisance: nuisanceChoice(),
-        contrasts: {auto: $('wiz-auto-contrasts').checked, pairs: wiz.pairs.filter((p) => p.positive.length && p.negative.length)},
+        contrasts: {auto: $('wiz-auto-contrasts').checked, rows: contrastRows()},
     };
 }
 
@@ -84,14 +91,17 @@ function focusInside(id) {
     return $(id).contains(document.activeElement);
 }
 
-// Option lists only change when the offered regressors do. Never replace what the user is working in:
-// while focus is inside, leave optKey stale and retry on focusout.
+// Option lists only change when the offered regressors (table: design columns) do. Never replace what the user is
+// working in: while focus is inside, leave the key stale and retry on focusout.
 function refreshOptions() {
-    if (!wiz.preview || JSON.stringify(wiz.preview.regressors) === wiz.optKey) return;
-    if (focusInside('wiz-recipes') || focusInside('wiz-pair-table')) return;
-    wiz.optKey = JSON.stringify(wiz.preview.regressors);
-    renderRecipes();
-    renderPairs();
+    if (wiz.preview && JSON.stringify(wiz.preview.regressors) !== wiz.optKey && !focusInside('wiz-recipes')) {
+        wiz.optKey = JSON.stringify(wiz.preview.regressors);
+        renderRecipes();
+    }
+    if (wiz.table && wiz.columns && JSON.stringify(wiz.columns) !== wiz.colKey && !focusInside('wiz-contrast-table')) {
+        wiz.colKey = JSON.stringify(wiz.columns);
+        wiz.table.setColumns(wiz.columns.map((id) => ({id, label: id})));
+    }
 }
 
 // The live preview skips the readiness check (about 30 s on a real study); "Check readiness" runs it as a live job.
@@ -105,8 +115,9 @@ async function build() {
         if (seq !== wiz.seq) return;  // a newer request is in flight
         wiz.built = edit;
         wiz.buildError = status !== 200;
-        wiz.contrastError = /^contrast |no contrasts/.test(data.error || '');  // lib/model_wizard.py _run_contrasts
-        if (status !== 200) { WizardSteps.render(); return showError(data.error || `HTTP ${status}`); }
+        wiz.contrastError = /^contrast |no contrasts|duplicate contrast/.test(data.error || '');  // lib/model_wizard.py _run_contrasts
+        wiz.columns = (status === 200 ? data.preview.columns : data.columns) || wiz.columns;  // a contrast error still names them
+        if (status !== 200) { refreshOptions(); WizardSteps.render(); return showError(data.error || `HTTP ${status}`); }
         showError('');
         wiz.preview = data.preview;
         wiz.model = data.model;
@@ -276,31 +287,6 @@ function renderGallery() {
     }));
 }
 
-// ---- contrast pairs -----------------------------------------------------------------------------
-function multiSelect(selected, label, onChange) {
-    const sel = el('select', {className: 'form-select form-select-sm', multiple: true},
-        ...[...new Set([...(wiz.preview?.regressors || []), ...selected])].map((r) => option(r)));
-    sel.setAttribute('aria-label', label);
-    for (const o of sel.options) o.selected = selected.includes(o.value);
-    sel.addEventListener('change', () => onChange([...sel.selectedOptions].map((o) => o.value)));
-    return sel;
-}
-
-function renderPairs() {
-    const rows = wiz.pairs.map((pair, i) => {
-        const name = el('input', {className: 'form-control form-control-sm', value: pair.name});
-        name.setAttribute('aria-label', 'Contrast name');
-        name.addEventListener('input', () => { pair.name = name.value.trim(); });
-        name.addEventListener('change', scheduleBuild);
-        const remove = iconButton('fa-times', 'Remove contrast', () => { wiz.pairs.splice(i, 1); renderPairs(); scheduleBuild(); });
-        const cell = (n) => el('td', {}, n);
-        return el('tr', {}, cell(name),
-            cell(multiSelect(pair.positive, 'Positive regressors', (v) => { pair.positive = v; scheduleBuild(); })),
-            cell(multiSelect(pair.negative, 'Negative regressors', (v) => { pair.negative = v; scheduleBuild(); })), cell(remove));
-    });
-    $('wiz-pair-table').tBodies[0].replaceChildren(...rows);
-}
-
 // ---- scan / setup -------------------------------------------------------------------------------
 // The model name may be anything (it is only a label inside the model); the FILE stem is letters, digits, _ - . only, never
 // starting with - or . and never containing a separator or '..'.
@@ -340,7 +326,9 @@ async function loadScan(task) {
     wiz.edit++;
     wiz.scan = data;
     wiz.recipes = [];
-    wiz.pairs = [];
+    wiz.columns = null;
+    wiz.colKey = null;
+    wiz.table = ContrastTable.mount($('wiz-contrast-table'), {onChange: scheduleBuild});
     wiz.preview = null;
     wiz.model = null;
     wiz.optKey = null;
@@ -365,7 +353,6 @@ async function loadScan(task) {
     if (keep.value === 'custom') $('wiz-nuisance-details').open = true;
     renderGallery();
     renderRecipes();
-    renderPairs();
     WizardSteps.render();
     build();
 }
@@ -412,6 +399,8 @@ async function runCheck() {
 
 async function save(overwrite = false) {
     if (wiz.recipes.some((r) => !isComplete(r))) return showError('Finish or remove the incomplete recipe(s) before saving.');
+    const rowProblems = wiz.table?.problems() || [];
+    if (rowProblems.length) return showError(`Fix the contrasts before saving: ${rowProblems[0]}`);
     $('wiz-save').disabled = true;
     try {
         const {status, data} = await postJson('/api/wizard/build', requestBody({save_path: $('wiz-save-path').value.trim(), overwrite}));
@@ -437,13 +426,12 @@ function init() {
     $('wiz-nuisance-custom').addEventListener('input', () => { $('wiz-nuisance-radio-custom').checked = true; });  // typing means "use it"
     $('wiz-nuisance-custom').addEventListener('change', scheduleBuild);
     $('wiz-auto-contrasts').addEventListener('change', scheduleBuild);
-    $('wiz-add-pair').addEventListener('click', () => { wiz.pairs.push({name: '', positive: [], negative: []}); renderPairs(); });
     $('wiz-name').addEventListener('change', () => {
         wiz.nameEdited = true; if (!wiz.pathEdited) $('wiz-save-path').value = defaultSavePath(); scheduleBuild(); });
     $('wiz-save-path').addEventListener('input', () => { wiz.pathEdited = true; });
     $('wiz-save').addEventListener('click', () => save());
     $('wiz-check').addEventListener('click', runCheck);
-    for (const id of ['wiz-recipes', 'wiz-pair-table']) {
+    for (const id of ['wiz-recipes', 'wiz-contrast-table']) {
         $(id).addEventListener('focusout', () => setTimeout(refreshOptions, 0));
     }
     WizardSteps.init();

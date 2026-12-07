@@ -84,7 +84,7 @@ def test_spaces_dots_and_partly_non_ascii_values_build_as_plain_regressors(value
 def test_values_that_sanitise_to_the_same_contrast_name_are_still_caught():
     with pytest.raises(WizardError, match="duplicate contrast names"):
         build_model(choices(), scan_with("a b", "a_b"))
-    assert build_model(choices(contrasts={"auto": False, "pairs": [{"name": "p", "positive": ["trial_type.a b"], "negative": ["trial_type.a_b"]}]}),
+    assert build_model(choices(contrasts={"auto": False, "rows": [{"Name": "p", "ConditionList": ["trial_type.a b", "trial_type.a_b"], "Weights": [1, -1]}]}),
                        scan_with("a b", "a_b"))["preview"]["regressors"] == ["trial_type.a b", "trial_type.a_b"]
 
 
@@ -94,7 +94,7 @@ def test_excluded_unsupported_condition_does_not_block():
 
 
 def test_unsupported_value_without_auto_contrasts_builds():
-    result = build_model(choices(contrasts={"auto": False, "pairs": [{"name": "p", "positive": ["trial_type.a"], "negative": ["trial_type.b"]}]}), UNI)
+    result = build_model(choices(contrasts={"auto": False, "rows": [{"Name": "p", "ConditionList": ["trial_type.a", "trial_type.b"], "Weights": [1, -1]}]}), UNI)
     assert "trial_type.é" in result["preview"]["regressors"]
 
 

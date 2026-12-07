@@ -78,9 +78,9 @@ fMRIPrep).
 
 ![Wizard step 3](walkthrough/06_wizard_nuisance.png)
 
-**Step 4, contrasts.** One contrast per regressor is generated. Under "Add a comparison" we add `item_gt_rating`
-(positive `valid_item.item`, negative `trial_type.rating`). Anything fancier (weights, F contrasts) goes through the
-contrast builder on the analysis page.
+**Step 4, contrasts.** One contrast per regressor is generated. In the table below we click "Add contrast", name it
+`item_gt_rating` and type `1` under `valid_item.item` and `-1` under `trial_type.rating` (an empty cell is 0; `1/3`
+works too). F contrasts go through the Contrasts modal on the analysis page.
 
 ![Wizard step 4](walkthrough/07_wizard_contrasts.png)
 
