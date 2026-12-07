@@ -1,5 +1,5 @@
 """The Read the Docs site builds without warnings and cannot drift from what the tool does (nuisance presets,
-recipes, the example model). Sources are in docs/source/; the pages are for students."""
+the example model). Sources are in docs/source/; the pages are for students."""
 import importlib.util
 import re
 import shutil
@@ -110,7 +110,7 @@ def test_events_page_covers_columns_inheritance_and_checks():
 EXAMPLE = SRC / "_examples" / "faces_houses_model.json"
 EXAMPLE_SCAN = {"tasks": ["demo"], "columns": {"trial_type": ["faces", "houses"]}, "numeric": [],
                 "confound_columns": ["trans_x", "trans_y", "trans_z", "rot_x", "rot_y", "rot_z"]}
-EXAMPLE_CHOICES = {"task": "demo", "name": "faces_houses", "recipes": [], "nuisance": "motion6", "exclude": [],
+EXAMPLE_CHOICES = {"task": "demo", "name": "faces_houses", "nuisance": "motion6",
                    "contrasts": {"auto": True, "rows": [{"Name": "faces_gt_houses",
                                                          "ConditionList": ["trial_type.faces", "trial_type.houses"],
                                                          "Weights": [1, -1]}]}}
@@ -128,12 +128,9 @@ def test_example_model_passes_the_runners_validation():
     assert result["valid"], result
 
 
-def test_stats_model_page_includes_the_example_and_every_recipe():
-    from lib.model_wizard import RECIPE_CATALOG
+def test_stats_model_page_includes_the_example():
     text = (SRC / "prerequisites" / "stats-model.md").read_text()
     assert "_examples/faces_houses_model.json" in text
-    for recipe in RECIPE_CATALOG:
-        assert f"`{recipe['id']}`" in text, recipe["id"]
     for needle in ("Nodes", "Edges", "ConditionList", "Weights", "DummyContrasts", "MODELS_FILE", "models/",
                    "BIDS Stats Models", "bidspm.readthedocs.io"):
         assert needle in text, needle
