@@ -16,7 +16,7 @@ from lib.tsv import duplicates, read_tsv
 _NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?|[+-]?inf", re.I)  # what str2double reads, minus complex
 _QUERY_NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?|[+-]?[Ii]nf")  # str2num: INF is an error
 _ARITHMETIC = re.compile(r"(?=.*\d)[\d.eE+\-*/()]+")  # str2num evaluates it; we do not
-_DIALECT = ("[[:", "\\<", "\\>")  # POSIX classes and word edges: PCRE and Python disagree
+_DIALECT = ("[:", "\\<", "\\>")  # POSIX classes (anywhere in a set) and word edges: PCRE and Python disagree
 _KEYWORDS = set("__FILE__ __LINE__ break case catch classdef continue do else elseif end end_try_catch "
                 "end_unwind_protect endarguments endclassdef endenumeration endevents endfor endfunction endif "
                 "endmethods endparfor endproperties endspmd endswitch endwhile for function global if otherwise "
@@ -27,6 +27,8 @@ _BIDSPM_STEPS = {"add", "divide", "multiply", "power", "subtract", "and", "or", 
                  "mergeidenticalrows", "rename", "replace", "select", "split", "mean", "product", "scale", "stddev",
                  "sum", "threshold"}  # transformers.m: any other Name is an error
 _ROWS_OR_NAMES_CHANGE = {"assign", "mergeidenticalrows", "split"}  # not reproduced, and may touch every column
+_FAIL_WITHOUT_COLUMNS = {"add", "subtract", "multiply", "divide", "power", "and", "or", "not", "sum", "product",
+                         "constant", "split"}  # checked in the image: these error with neither Input nor Output
 
 
 def read_columns(path):
@@ -39,7 +41,7 @@ def read_columns(path):
     columns = {}
     for name in names:
         values = [r[name].lstrip(" \b") for r in rows]  # textscan drops leading blanks, keeps trailing ones
-        numbers = [None if v == "n/a" else _str2double(v.strip()) for v in values]  # str2double trims, strcmp not
+        numbers = [None if v == "n/a" else _str2double(v.strip(" \t\r\n\v\f")) for v in values]  # str2double trims, strcmp not
         if all(v == "n/a" or n is not None for v, n in zip(values, numbers)):
             values = numbers
         columns[_genvarname(name)] = values
@@ -55,8 +57,9 @@ def _str2double(s):
 
 def _genvarname(name):
     """Octave's genvarname as checked in the image: ASCII non-word -> _, non-ASCII kept, keywords and names
-    starting with a digit or _ get an x."""
-    name = re.sub(r"[^A-Za-z0-9_\x80-\U0010ffff]", "_", name)
+    starting with a digit or _ get an x. A non-ASCII non-letter becomes one _ per UTF-8 byte."""
+    name = "".join(c if c.isascii() and (c.isalnum() or c == "_") or not c.isascii() and c.isalpha()
+                   else "_" * len(c.encode()) for c in name)
     if name in _KEYWORDS:
         return "x" + name[0].upper() + name[1:]
     return "x" + name if re.match(r"[0-9_]|$", name) else name
@@ -86,10 +89,10 @@ def apply_steps(columns, instructions):
             if handler is None:
                 if key not in _BIDSPM_STEPS:
                     raise _Fails(f"bidspm has no transformer called {name!r}")
-                if not targets:
+                if not targets and key in _FAIL_WITHOUT_COLUMNS:
                     raise _Fails(f"{name} names no Input or Output")
                 d.blind = True  # it may have made columns we do not know of
-                if key in _ROWS_OR_NAMES_CHANGE:
+                if key in _ROWS_OR_NAMES_CHANGE and (targets or key == "mergeidenticalrows"):
                     targets = list(d.cols)
                 elif key == "rename":
                     targets = outputs + inputs
@@ -179,7 +182,7 @@ def _regexify(s):
 
 
 def _compile(pattern):
-    if any(m in pattern for m in _DIALECT):
+    if any(m in pattern for m in _DIALECT) or (re.search(r"\(\?[a-zA-Z]*i", pattern) and not pattern.isascii()):
         raise _Unknown(f"the regular expression {pattern!r} uses syntax Python and bidspm read differently")
     try:
         with _warnings.catch_warnings():
@@ -187,8 +190,8 @@ def _compile(pattern):
             return re.compile(pattern, re.ASCII)  # bidspm's \w and \d are ASCII only
     except FutureWarning:
         raise _Unknown(f"the regular expression {pattern!r} uses syntax Python and bidspm read differently")
-    except re.error as e:
-        raise _Fails(f"bad regular expression {pattern!r} ({e})")
+    except re.error as e:  # PCRE may still accept it
+        raise _Unknown(f"cannot evaluate the regular expression {pattern!r} ({e}); bidspm may fail on it")
 
 
 def _query(step):

@@ -11,6 +11,22 @@ CASES = json.loads((FIX / "cases.json").read_text())
 EXPECTED = json.loads((FIX / "expected.json").read_text())
 
 
+ALL = {"onset", "duration", "trial_type", "accuracy", "response_time"}
+# The exact columns each case must call unknown (every other case: none, or bidspm fails and nothing is shown).
+PINNED = {
+    "unknown_word_boundary": {"tt_b"}, "unknown_posix_class": {"tt_p"}, "unknown_posix_negated": {"tt_p"},
+    "unknown_posix_inner": {"tt_p"}, "unknown_ignorecase_nonascii": {"tt_i"}, "unknown_named_group": {"tt_g"},
+    "unknown_label_then_filter": {"trial_type_label", "rt_l"},
+    "unknown_threshold_then_missing_column": {"rt_t", "tt_m"},
+    "unknown_merge_without_columns": ALL,
+    "error_bad_regex": {"trial_type"},  # Python rejects it; PCRE might not, so we cannot say bidspm stops
+}
+
+
+def test_pins_name_real_cases():
+    assert set(PINNED) <= set(CASES) and all(n in PINNED for n in CASES if n.startswith("unknown_"))
+
+
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_matches_bidspm(name):
     columns = read_columns(FIX / "events.tsv")
@@ -18,14 +34,14 @@ def test_matches_bidspm(name):
     out, unknown, warnings = apply_steps(columns, CASES[name])
     assert json.dumps(columns) == before  # input untouched
     expected = EXPECTED[name]
-    if "error" in expected:  # bidspm fails: we must say so, never show a result
+    if "error" in expected and name not in PINNED:  # bidspm fails: we must say so, never show a result
         assert warnings and unknown and out == {}, (warnings, unknown, out)
         return
-    if name.startswith("unknown_"):  # we must not compute these, but must still name every column bidspm has
-        assert unknown and set(expected) <= set(out) | set(unknown), (unknown, warnings)
-    else:
-        assert unknown == {}, (unknown, warnings)
-    assert set(out) <= set(expected) and set(out) | set(unknown) >= set(expected)
+    assert set(unknown) == PINNED.get(name, set()), (unknown, warnings)
+    if "error" in expected:
+        assert warnings
+        return
+    assert set(out) == set(expected) - set(unknown), sorted(out)
     for col, values in expected.items():
         if col in unknown:
             continue
@@ -141,7 +157,24 @@ def test_after_an_unreproduced_step_a_missing_column_is_unknown_not_absent():
     assert {"rt_t", "x", "c"} <= set(unknown) and out["t"] == ["go"]
 
 
-def test_unreproduced_step_naming_no_column_stops():
+def test_constant_naming_no_column_stops():
     cols = {"onset": [1.0], "duration": [1.0], "t": ["go"]}
     out, unknown, warnings = apply_steps(cols, [{"Name": "Constant", "Value": 1}])
     assert out == {} and "bidspm stops" in warnings[0]
+
+
+def test_read_columns_blanks_and_bytes_like_octave(tmp_path):
+    # rr8 probe: a no-break space is not trimmed by str2double; a° in a header becomes a__b (one _ per byte)
+    p = tmp_path / "e.tsv"
+    p.write_text("onset\tduration\tn\ta°b\n1\t1\t1 \t1\n2\t1\t2\t1\n", encoding="utf-8")
+    cols = read_columns(p)
+    assert cols["n"] == ["1 ", "2"] and "a__b" in cols
+
+
+@pytest.mark.parametrize("step, stops", [({"Name": "Sum"}, True), ({"Name": "Power"}, True), ({"Name": "Split"}, True),
+                                         ({"Name": "Scale"}, False), ({"Name": "Rename"}, False),
+                                         ({"Name": "Threshold"}, False), ({"Name": "Assign"}, False)])
+def test_unreproduced_steps_without_columns(step, stops):
+    cols = {"onset": [1.0], "duration": [1.0], "t": ["go"]}
+    out, unknown, warnings = apply_steps(cols, [step])
+    assert (out == {}) == stops and ("bidspm stops" in warnings[0]) == stops

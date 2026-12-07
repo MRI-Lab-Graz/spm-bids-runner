@@ -728,5 +728,68 @@
    "Name": "Constant",
    "Value": 1
   }
+ ],
+ "unknown_posix_negated": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==[^[:digit:]]+",
+   "Output": [
+    "tt_p"
+   ]
+  }
+ ],
+ "unknown_posix_inner": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==[a-z[:digit:]_]+",
+   "Output": [
+    "tt_p"
+   ]
+  }
+ ],
+ "unknown_ignorecase_nonascii": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==(?i)GRÜN",
+   "Output": [
+    "tt_i"
+   ]
+  }
+ ],
+ "unknown_named_group": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==(?<x>congruent)",
+   "Output": [
+    "tt_g"
+   ]
+  }
+ ],
+ "dropna_without_columns": [
+  {
+   "Name": "DropNA"
+  }
+ ],
+ "unknown_merge_without_columns": [
+  {
+   "Name": "MergeIdenticalRows"
+  }
+ ],
+ "error_sum_without_columns": [
+  {
+   "Name": "Sum"
+  }
  ]
 }
