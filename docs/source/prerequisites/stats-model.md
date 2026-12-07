@@ -79,27 +79,46 @@ flowchart LR
 contrast gives `con_NNNN.nii` and `spmT_NNNN.nii` for each subject, and the group level gives one result per contrast. The
 confounds columns join `X` as nuisance regressors but the wizard never puts them in a contrast.
 
-If you rename a condition in the events file, the model still asks for the old name. For a model **without recipes** (no
-`Transformations` in the Run node), and when the run includes the statistics step, the readiness check reports this before
+If you rename a condition in the events file, the model still asks for the old name. For a model **without
+transformer steps** (no `Transformations` in the Run node), and when the run includes the statistics step, the readiness check reports this before
 the run starts (*"condition '…' is in the model but in none of the … events files"*, or *"has no events for …"* when only some
-subjects lack it). For a model built with the `valid_only`, `split_by_column` or `merge_rename` recipes the check does not
-compare condition names, so after any rename check the condition names in the events files by hand. The check reads the
+subjects lack it). For a model with `Transformations` the check does not compare condition names, so after any rename check the condition names in the events files by hand. The check reads the
 conditions from `X`, so keep `X`, `HRF.Variables` and every contrast's `ConditionList` in
 step by hand: a contrast that still lists a condition you removed from `X` points at nothing.
 
 ## How to make a model
 
-1. **The model wizard** (recommended). *New model* on the analysis page opens five steps: task and conditions, recipes, nuisance,
-   contrasts, review and save. It reads the events files of your project, so you only pick from what exists. Recipes
-   reshape the conditions:
-   - `valid_only`: keep only some trials, for example only rows where `response_validity` is `valid`;
-   - `split_by_column`: split a condition by a column, for example `item` into `valid_item` and `invalid_item`;
-   - `merge_rename`: merge or rename conditions, for example `a, b -> ab`;
-   - `parametric_modulator`: modulate a regressor by a numeric column such as `rt` (polynomial order 1 to 3); add it last.
+1. **The model wizard** (recommended). *New model* on the analysis page opens six steps: **Task → Transform →
+   Regressors → Nuisance → Contrasts → Review**. It reads the events files of your project, so you only pick from what
+   exists.
+   - **Transform** (optional) opens the **Transformer Builder**: `Filter`, `Replace`, `Concatenate` and the other bidspm
+     steps, chained in order. They go into the Run node's `Transformations`.
+   - **Regressors** lists every condition the events give after those steps, each with its trials in total and per run
+     (a condition with a run without trials is marked). Tick the ones to model; you never type `column.value`. Parametric
+     modulators (a numeric column, polynomial order 1 to 3) are added here; they go into `ParametricModulations` under `Model.Software.SPM`.
+   - **Contrasts**: "One contrast per regressor", plus a weight table with one column per regressor and one row per
+     contrast (an empty cell is 0).
+   - Two regressors that SPM would give the same name (the part after the first `.`, e.g. `trial_type.a` and
+     `correct.a`) are refused; untick one, or add a `Replace` step that gives the values of one of them another name.
 
-   The three reshaping recipes (`valid_only`, `split_by_column`, `merge_rename`) write `Transformations` into the Run node,
-   applied in the order you added them; `parametric_modulator` writes `ParametricModulations` under `Model.Software.SPM` instead.
-2. **The model editor** (with its contrast builder) for what the wizard does not write: weighted contrasts and F contrasts.
+   Writing a `Filter` query in the Transformer Builder:
+   - No quotes: write `trial_type==congruent`, not `trial_type == 'congruent'`. bidspm treats quotes as part of the
+     value, so no trial would match; the builder refuses them.
+   - Text values are matched as anchored regular expressions: `trial_type==congr` matches only `congr`, and `.`, `(`,
+     `+` and the like are read as a pattern.
+   - Query only original columns of the events file. A query on a column an earlier step has already filtered makes
+     bidspm fail. To chain filters, filter the earlier step's output column but ask the question of an original column.
+     For example, correct congruent trials with a response time above 0.2 s:
+     1. `Filter`, Input `trial_type`, Query `trial_type==congruent_correct`, Output `fast_cc`;
+     2. `Filter`, Input `fast_cc`, Query `response_time>0.2` (Output empty: `fast_cc` is filtered in place).
+
+     The regressor is `fast_cc.congruent_correct`. A second query `fast_cc==congruent_correct` would fail.
+2. **The model editor** on the analysis page, to change a model after the wizard. Its Contrasts dialog uses the same
+   weight table; F contrasts with several rows are not edited there (write them by hand; they are shown read-only and
+   kept). After you apply the
+   Transformer Builder there, the conditions its steps make are listed with their trial counts; tick them and click
+   **Add to model** to put them into `X` and `HRF.Variables`. Removing an old regressor (for example the
+   `trial_type.…` one a new condition replaces) is your edit in the design-matrix panel.
 3. **By hand.** Any editor works; the readiness check tells you what is wrong. Name the Dataset node `dataset`: bidspm looks it
    up by that name.
 
