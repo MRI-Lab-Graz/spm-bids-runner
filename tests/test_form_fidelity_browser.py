@@ -272,13 +272,15 @@ class TestContrastBuilderValidation(FidelityCase):
     A = {"Name": "A", "ConditionList": ["trial_type.a"], "Weights": [1], "Test": "t"}
     B = {"Name": "B", "ConditionList": ["trial_type.b"], "Weights": ["1"], "Test": "t", "Description": "kept"}
 
-    def open_builder(self, contrasts=(A,)):
+    def open_builder(self, contrasts=(A,), x=None):
         model = copy.deepcopy(MODEL)
-        model["Nodes"][0]["Contrasts"] = list(contrasts)
+        model["Nodes"][0]["Contrasts"] = contrasts if isinstance(contrasts, (dict, str)) else list(contrasts)
+        if x is not None:
+            model["Nodes"][0]["Model"]["X"] = x
         self.new_project(model)
         page = self.open_analysis("model")
         page.click("#btn-open-contrast-builder")
-        page.wait_for_selector("#cb-contrast-list .ct-row")
+        page.wait_for_selector("#cb-contrast-list .ct-add")
         return page
 
     def cell(self, page, row, condition):
@@ -323,6 +325,36 @@ class TestContrastBuilderValidation(FidelityCase):
         self.assertEqual(page.evaluate("modelEditorDraft.Nodes[0].Contrasts"), [
             dict(self.A, ConditionList=["trial_type.a", "trial_type.b"], Weights=[1, -1]), self.B])
         self.assertEqual(page.evaluate("modelEditorDraft.Nodes[0].DummyContrasts"), {"Test": "t"})
+
+    def test_a_condition_column_can_be_added_by_name(self):
+        page = self.open_builder(x=["trial_type.*", 1])
+        page.click("#cb-contrast-list .ct-add")
+        page.locator("#cb-contrast-list .ct-name").nth(1).fill("upstream")
+        for name in ("  trial_type.c ", "trial_type.c", "", "trial_type.a"):
+            page.fill("#cb-add-condition", name)
+            page.click("#cb-add-condition-btn")
+        heads = page.locator("#cb-contrast-list th").all_inner_texts()
+        self.assertEqual(heads.count("trial_type.c"), 1, heads)
+        self.assertEqual(heads.count("trial_type.a"), 1, heads)
+        self.assertEqual(page.locator("#cb-contrast-list .ct-name").nth(1).input_value(), "upstream")
+        self.cell(page, 1, "trial_type.c").fill("1")
+        self.assertIn("Applied", self.apply(page))
+        self.assertEqual(page.evaluate("modelEditorDraft.Nodes[0].Contrasts[1]"),
+                         {"Name": "upstream", "ConditionList": ["trial_type.c"], "Weights": [1], "Test": "t"})
+
+    def test_an_intercept_only_node_gets_a_constant_column(self):
+        page = self.open_builder([], x=[1])
+        self.assertEqual(page.locator("#cb-contrast-list th[title='1']").inner_text(), "constant (intercept)")
+
+    def test_apply_without_changes_leaves_the_node_as_it_was(self):
+        page = self.open_builder([])
+        self.assertIn("Applied", self.apply(page))
+        self.assertEqual(page.evaluate("modelEditorDraft.Nodes[0].Contrasts"), [])
+
+    def test_contrasts_that_are_not_a_list_are_not_overwritten(self):
+        page = self.open_builder({"Name": "odd"})
+        self.assertIn("not a list", self.apply(page))
+        self.assertEqual(page.evaluate("modelEditorDraft.Nodes[0].Contrasts"), {"Name": "odd"})
 
     def test_an_empty_table_removes_the_contrasts(self):
         page = self.open_builder()

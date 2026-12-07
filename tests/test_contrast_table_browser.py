@@ -101,6 +101,12 @@ class TestContrastTable(unittest.TestCase):
         page.locator(".ct-row").nth(2).locator('input[data-condition="trial_type.a"]').fill("1")
         self.assertEqual(self.contrasts(page)[:2], [None, "junk"])
 
+    def test_an_array_entry_shows_its_value_like_other_non_objects(self):
+        page = self.mount(contrasts=[["a", 1], None])
+        self.assertEqual(self.contrasts(page), [["a", 1], None])
+        placeholders = page.locator("input.ct-name").evaluate_all("els => els.map(e => e.placeholder)")
+        self.assertEqual(placeholders, ['["a",1]', "null"])
+
     def test_a_number_name_stays_a_number_when_a_cell_is_edited(self):
         page = self.mount(contrasts=[dict(X, Name=5)])
         page.locator('input.ct-weight[data-condition="trial_type.a"]').fill("1")

@@ -196,9 +196,6 @@ const { openContrastBuilder } = window.BidspmAnalysisContrastBuilder.createContr
     setModelDraft: (draft) => {
         modelEditorDraft = draft;
     },
-    getInterestRegressors: () => modelEditorInterestRegressors,
-    getIncomingContrastNamesForNode,
-    getSuggestedConditionTermsForNode,
     getParticipantsInfo: () => getModelEditorParticipantsInfo(),
     getModelPath: () => document.getElementById('input-MODELS_FILE')?.value,
     getModelContentFromPath,

@@ -10,6 +10,7 @@
 
         let cbNodeIdx = 0;
         let table = null;
+        let columns = [];
 
         const modal = getElement('contrastBuilderModal');
         const nodeTabs = getElement('cb-node-tabs');
@@ -17,6 +18,7 @@
         const contrastList = getElement('cb-contrast-list');
         const cbStatus = getElement('cb-status');
         const applyBtn = getElement('cb-apply-btn');
+        const addConditionInput = getElement('cb-add-condition');
 
         function getNodes() {
             const draft = config.getModelDraft?.();
@@ -80,10 +82,12 @@
                 });
                 buildParametricModulationTerms(node).forEach((term) => pool.add(term));
             }
-            return Array.from(pool).filter(Boolean).sort((left, right) => left.localeCompare(right));
+            const conditions = Array.from(pool).filter(Boolean).sort((left, right) => left.localeCompare(right));
+            return conditions.length ? conditions : ['1'];  // intercept-only node: the constant is all there is
         }
 
         function conditionLabel(condition) {
+            if (condition === '1') return 'constant (intercept)';
             const pmodMatch = /^(.+):(.+)\^(\d+)$/.exec(condition);
             if (pmodMatch) {
                 const [, baseCondition, pmodName, order] = pmodMatch;
@@ -122,8 +126,9 @@
             renderNodeTabs();
             showStatus('');
             if (!contrastList) return;
+            columns = buildConditions().map((id) => ({id, label: conditionLabel(id)}));
             table = window.ContrastTable.mount(contrastList, {
-                columns: buildConditions().map((id) => ({id, label: conditionLabel(id)})),
+                columns,
                 contrasts: Array.isArray(node?.Contrasts) ? node.Contrasts : [],
                 onChange: () => showStatus(''),
             });
@@ -147,13 +152,6 @@
                     alertImpl(`Could not load model: ${error.message}`);
                     return;
                 }
-            } else {
-                const modelPath = config.getModelPath?.();
-                if (modelPath) {
-                    config.getModelContentFromPath?.(modelPath)
-                        .then((modelContent) => config.loadInterestRegressorsForModelEditor?.(modelContent))
-                        .catch(() => {});
-                }
             }
 
             const nodes = getNodes();
@@ -176,20 +174,38 @@
                 showStatus('No node to apply to.', 'text-danger');
                 return;
             }
+            if (node.Contrasts !== undefined && !Array.isArray(node.Contrasts)) {
+                showStatus('This node\'s Contrasts is not a list; fix it in the JSON editor first.', 'text-danger');
+                return;
+            }
             const problems = table.problems();
             if (problems.length) {
                 showStatus(problems.join(' '), 'text-danger');
                 return;
             }
+            const before = node.Contrasts || [];
             const contrasts = table.getContrasts();
-            if (contrasts.length) node.Contrasts = contrasts;
-            else delete node.Contrasts;
+            const unchanged = contrasts.length === before.length && contrasts.every((c, i) => c === before[i]);
+            if (!unchanged) {  // with no change the node stays exactly as it was, an empty Contrasts list included
+                if (contrasts.length) node.Contrasts = contrasts;
+                else delete node.Contrasts;
+            }
             config.renderModelAccordionEditor?.();
             showStatus('Applied. Use Model Workspace → Save Model to persist.', 'text-success');
         }
 
         getElement('btn-open-contrast-builder')?.addEventListener('click', () => openContrastBuilder());
         applyBtn?.addEventListener('click', applyToModel);
+        // A condition the pool does not list (Model.X holds a glob like trial_type.*, or an upstream contrast name).
+        getElement('cb-add-condition-btn')?.addEventListener('click', () => {
+            const id = addConditionInput?.value.trim();
+            if (!id || !table) return;
+            if (!columns.some((c) => c.id === id)) {
+                columns = [...columns, {id, label: conditionLabel(id)}];
+                table.setColumns(columns);
+            }
+            addConditionInput.value = '';
+        });
 
         return {
             openContrastBuilder
