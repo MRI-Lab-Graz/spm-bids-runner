@@ -809,6 +809,14 @@
             pill.classList.toggle('active');
             const nowSelected = Array.from(pillsDiv.querySelectorAll('.val-pill.active'))
               .map(b => b.dataset.val);
+            // bidspm reads a text value as an anchored regex; preflight and the domain inference compare literally,
+            // so such a value is not escaped but left for the user to type.
+            const pattern = nowSelected.find(v => !Number.isFinite(Number(v)) && /[.*+?^$()[\]{}|\\]/.test(v));
+            if (pattern !== undefined) {
+              pill.classList.toggle('active');
+              setStatus(`"${pattern}" contains characters bidspm reads as a pattern; type the query by hand.`, 'warning');
+              return;
+            }
             queryInput.value = buildEqualityQuery(col, nowSelected);
             updateGeneratedJSON();
           });
