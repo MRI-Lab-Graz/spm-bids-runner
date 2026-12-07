@@ -13,14 +13,15 @@ from itertools import product
 
 from lib.tsv import duplicates, read_tsv
 
-_NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?|[+-]?inf", re.I)  # what str2double reads, minus complex
-_QUERY_NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?|[+-]?[Ii]nf")  # str2num: INF is an error
-_ARITHMETIC = re.compile(r"(?=.*\d)[\d.eE+\-*/()]+")  # str2num evaluates it; we do not
-_DIALECT = ("[:", "\\<", "\\>")  # POSIX classes (anywhere in a set) and word edges: PCRE and Python disagree
+_NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?|[+-]?inf", re.I | re.A)  # what str2double reads, minus complex
+_QUERY_NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?|[+-]?[Ii]nf", re.A)  # str2num: INF is an error
+_ARITHMETIC = re.compile(r"(?=.*\d)[\d.eE+\-*/()]+", re.A)  # str2num evaluates it; we do not
+_DIALECT = ("[:", "[=", "[.", "\\<", "\\>")  # POSIX classes/equivalents/collating (anywhere in a set), word edges: PCRE and Python disagree
 _KEYWORDS = set("__FILE__ __LINE__ break case catch classdef continue do else elseif end end_try_catch "
                 "end_unwind_protect endarguments endclassdef endenumeration endevents endfor endfunction endif "
                 "endmethods endparfor endproperties endspmd endswitch endwhile for function global if otherwise "
                 "parfor persistent return spmd switch try until unwind_protect unwind_protect_cleanup while".split())
+_BLANKS = " \t\r\n\v\f"  # what Octave trims; a no-break space is kept
 _OPS = (">=", "<=", "==", "~=", ">", "<")  # bids-matlab's search order: the first one found wins
 _BIDSPM_STEPS = {"add", "divide", "multiply", "power", "subtract", "and", "or", "not", "assign", "concatenate",
                  "constant", "copy", "delete", "dropna", "filter", "factor", "labelidenticalrows",
@@ -41,7 +42,7 @@ def read_columns(path):
     columns = {}
     for name in names:
         values = [r[name].lstrip(" \b") for r in rows]  # textscan drops leading blanks, keeps trailing ones
-        numbers = [None if v == "n/a" else _str2double(v.strip(" \t\r\n\v\f")) for v in values]  # str2double trims, strcmp not
+        numbers = [None if v == "n/a" else _str2double(v.strip(_BLANKS)) for v in values]  # str2double trims, strcmp not
         if all(v == "n/a" or n is not None for v, n in zip(values, numbers)):
             values = numbers
         columns[_genvarname(name)] = values
@@ -207,7 +208,7 @@ def _query(step):
     if op is None:
         raise _Fails(f"no comparison ({', '.join(_OPS)}) in the query {q!r}")
     parts = q.split(op)
-    return parts[0].strip(), op, parts[1].strip()
+    return parts[0].strip(_BLANKS), op, parts[1].strip(_BLANKS)
 
 
 def _rows(d, left, op, right):
