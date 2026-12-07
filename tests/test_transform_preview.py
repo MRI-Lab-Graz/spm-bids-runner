@@ -21,9 +21,14 @@ def test_matches_bidspm(name):
     if "error" in expected:  # bidspm fails: we must say so, never show a result
         assert warnings and unknown and out == {}, (warnings, unknown, out)
         return
-    assert unknown == {}, (unknown, warnings)
-    assert sorted(out) == sorted(expected)
+    if name.startswith("unknown_"):  # we must not compute these, but must still name every column bidspm has
+        assert unknown and set(expected) <= set(out) | set(unknown), (unknown, warnings)
+    else:
+        assert unknown == {}, (unknown, warnings)
+    assert set(out) <= set(expected) and set(out) | set(unknown) >= set(expected)
     for col, values in expected.items():
+        if col in unknown:
+            continue
         assert len(out[col]) == len(values), col
         for got, want in zip(out[col], values):
             if isinstance(want, (int, float)) and not isinstance(want, bool):
@@ -33,7 +38,7 @@ def test_matches_bidspm(name):
 
 
 def test_recorded_chain_keeps_one_trial():
-    assert EXPECTED["chain"]["trial_type"] == ["congruent"] + [None] * 7
+    assert EXPECTED["chain"]["trial_type"] == ["congruent"] + [None] * 8
 
 
 def test_all_na_column_queried_with_text_warns_once():
@@ -100,3 +105,43 @@ def test_read_columns_refuses_what_bids_matlab_cannot_read(tmp_path):
     p.write_text("onset\tduration\ttrial_type\n1\t1\ta#b\n")
     with pytest.raises(ValueError):
         read_columns(p)
+
+
+def test_read_columns_numbers_with_blanks_and_header_names(tmp_path):
+    # recorded with bids.util.tsvread in the image (probes r_trailing_space_num, r_ws_only, r_header, t3)
+    p = tmp_path / "e.tsv"
+    p.write_text("onset\tduration\tcode\tn\tm\tend\tReaktion_ü\tü\t1st\n"
+                 "1\t1\t1 \t 4\tn/a \t4\t1\t1\t2\n2\t1\t2\t3 \t1\t4\t2\t2\t2\n", encoding="utf-8")
+    cols = read_columns(p)
+    assert cols["code"] == [1.0, 2.0] and cols["n"] == [4.0, 3.0]
+    assert cols["m"] == ["n/a ", "1"]  # n/a must be exact; the column stays text, values as read
+    assert list(cols)[5:] == ["xEnd", "Reaktion_ü", "ü", "x1st"]
+
+
+@pytest.mark.parametrize("query", ["rt<INF", "rt<iNf", "rt==1 2", "rt==-", "rt==nan"])
+def test_query_numbers_bidspm_fails_on(query):
+    cols = {"onset": [1.0], "duration": [1.0], "rt": [0.3]}
+    out, unknown, warnings = apply_steps(cols, [{"Name": "Filter", "Input": ["rt"], "Query": query}])
+    assert out == {} and "bidspm stops" in warnings[0]
+
+
+@pytest.mark.parametrize("query", ["t==\\<go\\>", "t==[[:lower:]]+", "t==[[a]", "t==[a--b]"])
+def test_regex_outside_the_shared_dialect_is_unknown(query):
+    cols = {"onset": [1.0], "duration": [1.0], "t": ["go"]}
+    out, unknown, warnings = apply_steps(cols, [{"Name": "Filter", "Input": ["t"], "Query": query, "Output": ["x"]}])
+    assert "x" in unknown and out["t"] == ["go"] and warnings
+
+
+def test_after_an_unreproduced_step_a_missing_column_is_unknown_not_absent():
+    cols = {"onset": [1.0], "duration": [1.0], "t": ["go"], "rt": [0.3]}
+    steps = [{"Name": "Threshold", "Input": ["rt"], "Output": ["rt_t"]},
+             {"Name": "Filter", "Input": ["t"], "Query": "nobody==1", "Output": ["x"]},
+             {"Name": "Concatenate", "Input": ["t", "nobody"], "Output": ["c"]}]
+    out, unknown, _ = apply_steps(cols, steps)
+    assert {"rt_t", "x", "c"} <= set(unknown) and out["t"] == ["go"]
+
+
+def test_unreproduced_step_naming_no_column_stops():
+    cols = {"onset": [1.0], "duration": [1.0], "t": ["go"]}
+    out, unknown, warnings = apply_steps(cols, [{"Name": "Constant", "Value": 1}])
+    assert out == {} and "bidspm stops" in warnings[0]

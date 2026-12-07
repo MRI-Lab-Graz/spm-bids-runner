@@ -577,5 +577,156 @@
    ],
    "Query": "accuracy_correct==1"
   }
+ ],
+ "delete_onset": [
+  {
+   "Name": "Delete",
+   "Input": [
+    "onset"
+   ]
+  }
+ ],
+ "select_no_onset": [
+  {
+   "Name": "Delete",
+   "Input": [
+    "duration"
+   ]
+  },
+  {
+   "Name": "Select",
+   "Input": [
+    "trial_type"
+   ]
+  }
+ ],
+ "regex_word_is_ascii": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==\\w+",
+   "Output": [
+    "tt_w"
+   ]
+  }
+ ],
+ "unknown_word_boundary": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==\\<congruent\\>",
+   "Output": [
+    "tt_b"
+   ]
+  }
+ ],
+ "unknown_posix_class": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "trial_type==[[:lower:]]+",
+   "Output": [
+    "tt_p"
+   ]
+  }
+ ],
+ "unknown_label_then_filter": [
+  {
+   "Name": "LabelIdenticalRows",
+   "Input": [
+    "trial_type"
+   ]
+  },
+  {
+   "Name": "Filter",
+   "Input": [
+    "response_time"
+   ],
+   "Query": "trial_type_label>1",
+   "Output": [
+    "rt_l"
+   ]
+  }
+ ],
+ "unknown_threshold_then_missing_column": [
+  {
+   "Name": "Threshold",
+   "Input": [
+    "response_time"
+   ],
+   "Output": [
+    "rt_t"
+   ]
+  },
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "made_by_nobody==1",
+   "Output": [
+    "tt_m"
+   ]
+  }
+ ],
+ "error_inf_upper": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "response_time<INF",
+   "Output": [
+    "tt_inf"
+   ]
+  }
+ ],
+ "inf_lower": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "response_time<inf",
+   "Output": [
+    "tt_inf"
+   ]
+  }
+ ],
+ "error_two_numbers": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "response_time==1 2",
+   "Output": [
+    "tt_2"
+   ]
+  }
+ ],
+ "error_minus_only": [
+  {
+   "Name": "Filter",
+   "Input": [
+    "trial_type"
+   ],
+   "Query": "response_time==-",
+   "Output": [
+    "tt_m"
+   ]
+  }
+ ],
+ "error_constant_without_output": [
+  {
+   "Name": "Constant",
+   "Value": 1
+  }
  ]
 }
