@@ -8,11 +8,19 @@ Column values: str, float (a number), None (bidspm's NaN: n/a or filtered out) o
 """
 import math
 import re
+import warnings as _warnings
 from itertools import product
 
 from lib.tsv import duplicates, read_tsv
 
 _NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?|[+-]?inf", re.I)  # what str2double reads, minus complex
+_QUERY_NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?|[+-]?[Ii]nf")  # str2num: INF is an error
+_ARITHMETIC = re.compile(r"(?=.*\d)[\d.eE+\-*/()]+")  # str2num evaluates it; we do not
+_DIALECT = ("[[:", "\\<", "\\>")  # POSIX classes and word edges: PCRE and Python disagree
+_KEYWORDS = set("__FILE__ __LINE__ break case catch classdef continue do else elseif end end_try_catch "
+                "end_unwind_protect endarguments endclassdef endenumeration endevents endfor endfunction endif "
+                "endmethods endparfor endproperties endspmd endswitch endwhile for function global if otherwise "
+                "parfor persistent return spmd switch try until unwind_protect unwind_protect_cleanup while".split())
 _OPS = (">=", "<=", "==", "~=", ">", "<")  # bids-matlab's search order: the first one found wins
 _BIDSPM_STEPS = {"add", "divide", "multiply", "power", "subtract", "and", "or", "not", "assign", "concatenate",
                  "constant", "copy", "delete", "dropna", "filter", "factor", "labelidenticalrows",
@@ -31,7 +39,7 @@ def read_columns(path):
     columns = {}
     for name in names:
         values = [r[name].lstrip(" \b") for r in rows]  # textscan drops leading blanks, keeps trailing ones
-        numbers = [None if v == "n/a" else _str2double(v) for v in values]
+        numbers = [None if v == "n/a" else _str2double(v.strip()) for v in values]  # str2double trims, strcmp not
         if all(v == "n/a" or n is not None for v, n in zip(values, numbers)):
             values = numbers
         columns[_genvarname(name)] = values
@@ -46,9 +54,12 @@ def _str2double(s):
 
 
 def _genvarname(name):
-    # ponytail: MATLAB keywords (a column named "end" becomes "xEnd") are not renamed; add iskeyword's list if one turns up.
-    name = re.sub(r"[^A-Za-z0-9_]", "_", name)
-    return name if re.match(r"[A-Za-z]", name) else "x" + name
+    """Octave's genvarname as checked in the image: ASCII non-word -> _, non-ASCII kept, keywords and names
+    starting with a digit or _ get an x."""
+    name = re.sub(r"[^A-Za-z0-9_\x80-\U0010ffff]", "_", name)
+    if name in _KEYWORDS:
+        return "x" + name[0].upper() + name[1:]
+    return "x" + name if re.match(r"[0-9_]|$", name) else name
 
 
 class _Unknown(Exception):
@@ -75,20 +86,26 @@ def apply_steps(columns, instructions):
             if handler is None:
                 if key not in _BIDSPM_STEPS:
                     raise _Fails(f"bidspm has no transformer called {name!r}")
+                if not targets:
+                    raise _Fails(f"{name} names no Input or Output")
+                d.blind = True  # it may have made columns we do not know of
                 if key in _ROWS_OR_NAMES_CHANGE:
                     targets = list(d.cols)
                 elif key == "rename":
                     targets = outputs + inputs
+                elif key == "labelidenticalrows":
+                    targets = [o if o != i else f"{o}_label" for i, o in zip(inputs, outputs or inputs)]
                 raise _Unknown(f"{name} is not reproduced here")
             if key == "replace" and step.get("Attribute", "value") not in ("value", ["value"]):
                 targets = targets + ["onset", "duration"]
             reads = inputs + (outputs if key == "replace" else [])  # Replace starts from an existing Output
             if key == "filter" and _query(step):
                 reads.append(_query(step)[0])
-            hidden = next((c for c in reads if c in d.unknown), None)
+            hidden = next((c for c in reads if c in d.unknown or (d.blind and c not in d.cols)), None)
             if hidden and key not in ("select", "delete"):
                 if key == "factor":  # its output names come from the unknown values
                     targets = inputs + [f"{c}_*" for c in inputs]
+                    d.blind = True
                 d.mark(targets, f"made from {hidden}, whose content is unknown")
                 continue
             handler(d, step, inputs, outputs)
@@ -108,7 +125,7 @@ def apply_steps(columns, instructions):
 
 class _Data:
     def __init__(self, cols):
-        self.cols, self.unknown = cols, {}
+        self.cols, self.unknown, self.blind = cols, {}, False  # blind: columns may exist that we do not know
         self.kinds = {k: _kind(v) for k, v in cols.items()}
 
     def set(self, name, values, kind):
@@ -162,8 +179,14 @@ def _regexify(s):
 
 
 def _compile(pattern):
+    if any(m in pattern for m in _DIALECT):
+        raise _Unknown(f"the regular expression {pattern!r} uses syntax Python and bidspm read differently")
     try:
-        return re.compile(pattern)
+        with _warnings.catch_warnings():
+            _warnings.simplefilter("error", FutureWarning)  # nested sets and the like: read differently
+            return re.compile(pattern, re.ASCII)  # bidspm's \w and \d are ASCII only
+    except FutureWarning:
+        raise _Unknown(f"the regular expression {pattern!r} uses syntax Python and bidspm read differently")
     except re.error as e:
         raise _Fails(f"bad regular expression {pattern!r} ({e})")
 
@@ -192,8 +215,8 @@ def _rows(d, left, op, right):
         pattern = _compile(_regexify(right))
         return [_search(pattern, v) != (op == "~=") for v in values]
     if kind == "num":
-        if not _NUMBER.fullmatch(right):  # bidspm runs str2num on it: text fails, arithmetic may work
-            if right and re.fullmatch(r"[\d\s.eE+\-*/()]+", right):
+        if not _QUERY_NUMBER.fullmatch(right):  # bidspm runs str2num on it: text fails, arithmetic may work
+            if _ARITHMETIC.fullmatch(right):
                 raise _Unknown(f"{right!r} is not a plain number")
             raise _Fails(f"{left} holds numbers and bidspm cannot compare them with {right!r}")
         r = float(right)
@@ -307,6 +330,9 @@ def _delete(d, step, inputs, outputs):
 
 def _select(d, step, inputs, outputs):
     present = set(d.cols) | set(d.unknown)
+    if d.blind:
+        d.mark([c for c in inputs if c not in present], "may have been made by a step not reproduced here")
+        present = set(d.cols) | set(d.unknown)
     keep = [c for c in inputs if c in present]
     if {"onset", "duration"} <= present:
         keep += ["onset", "duration"]
