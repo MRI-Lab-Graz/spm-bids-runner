@@ -620,6 +620,41 @@ def check_atlases(cfg, actions):
     return out
 
 
+def _json_object_at(path):
+    """The file's JSON object (UTF-8, BOM allowed), else None; never raises on unreadable or malformed files."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+# prism_status() value -> (card label, how it was decided)
+PRISM_KINDS = {"prism": ("PRISM", "project.json has a PRISM marker"),
+               "legacy_prism": ("PRISM (legacy)", "legacy, no PRISM marker: project.json has TaskDefinitions and "
+                                                  "dataset_description.json a BIDSVersion"),
+               "not_prism": ("BIDS", "no project.json with a PRISM marker")}
+
+
+def prism_status(folder):
+    """'prism' | 'legacy_prism' | 'not_prism' from <folder>/project.json (and dataset_description.json); read-only."""
+    project = _json_object_at(Path(folder) / "project.json")
+    if project is None:
+        return "not_prism"
+    if "PRISM" in project:
+        return "prism"
+    description = _json_object_at(Path(folder) / "dataset_description.json") or {}
+    return "legacy_prism" if "TaskDefinitions" in project and description.get("BIDSVersion") else "not_prism"
+
+
+def fmriprep_progress(bids_dir, fmriprep_dir, space):
+    """(BIDS subjects, those of them with preprocessed BOLD in `space` in the fMRIPrep folder)."""
+    subjects = _subjects_in(bids_dir)
+    # ponytail: a recursive glob per subject on every card load; cache if fMRIPrep trees get huge
+    return subjects, [s for s in subjects
+                      if next((Path(fmriprep_dir) / f"sub-{s}").glob(f"**/*space-{space}*desc-preproc_bold.nii*"), None)]
+
+
 MAX_VALIDATOR_ERRORS = 20  # groups, not raw errors
 
 
@@ -680,11 +715,10 @@ def check_validator(bids_dir, mode="auto", run=None, cancelled=None):
     if mode not in ("auto", "prism", "bids"):
         return [_item("validator", ERROR, f"unknown validator mode: {mode!r}", "Choose 'auto', 'PRISM', 'plain BIDS' or 'skip'.")]
     detected = ""
-    if mode == "auto":  # a PRISM dataset has project.json at its root
-        found = (Path(bids_dir) / "project.json").is_file()
-        mode = "prism" if found else "bids"
-        detected = (f" Validator mode was auto-detected as {'PRISM' if found else 'plain BIDS'} "
-                    f"(project.json {'found' if found else 'not found'}).")
+    if mode == "auto":
+        kind = prism_status(bids_dir)
+        mode = "bids" if kind == "not_prism" else "prism"
+        detected = f" Validator mode was auto-detected as {'plain BIDS' if mode == 'bids' else 'PRISM'} ({PRISM_KINDS[kind][1]})."
     exe = Path(sys.executable).parent / "prism-validator"
     exe = str(exe) if exe.is_file() else shutil.which("prism-validator")
     if not exe:
