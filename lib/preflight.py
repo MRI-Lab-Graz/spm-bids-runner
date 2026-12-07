@@ -8,6 +8,7 @@ import contextlib
 import copy
 import csv
 import fnmatch
+import glob
 import hashlib
 import io
 import json
@@ -644,7 +645,8 @@ def prism_status(folder):
     if "PRISM" in project:
         return "prism"
     description = _json_object_at(Path(folder) / "dataset_description.json") or {}
-    return "legacy_prism" if "TaskDefinitions" in project and description.get("BIDSVersion") else "not_prism"
+    return ("legacy_prism" if "TaskDefinitions" in project and isinstance(version := description.get("BIDSVersion"), str)
+            and version.strip() else "not_prism")
 
 
 def fmriprep_progress(bids_dir, fmriprep_dir, space):
@@ -652,7 +654,7 @@ def fmriprep_progress(bids_dir, fmriprep_dir, space):
     subjects = _subjects_in(bids_dir)
     # ponytail: a recursive glob per subject on every card load; cache if fMRIPrep trees get huge
     return subjects, [s for s in subjects
-                      if next((Path(fmriprep_dir) / f"sub-{s}").glob(f"**/*space-{space}*desc-preproc_bold.nii*"), None)]
+                      if next((Path(fmriprep_dir) / f"sub-{s}").glob(f"**/*space-{glob.escape(space)}*desc-preproc_bold.nii*"), None)]
 
 
 MAX_VALIDATOR_ERRORS = 20  # groups, not raw errors

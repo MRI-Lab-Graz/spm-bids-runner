@@ -625,11 +625,11 @@
           </div>
           <div class="row g-2">
             <div class="col-md-6">
-              <div class="op-field-label">Min threshold <span class="text-muted fw-normal">(keep values >= min)</span></div>
+              <div class="op-field-label">Min threshold <span class="text-muted fw-normal">(values above min stay, all others become 0)</span></div>
               <input type="number" class="form-control form-control-sm" data-field="MinThreshold" step="any" placeholder="0.2">
             </div>
             <div class="col-md-6">
-              <div class="op-field-label">Max threshold <span class="text-muted fw-normal">(keep values <= max)</span></div>
+              <div class="op-field-label">Max threshold <span class="text-muted fw-normal">(values below max stay, all others become 0)</span></div>
               <input type="number" class="form-control form-control-sm" data-field="MaxThreshold" step="any" placeholder="5">
             </div>
           </div>
