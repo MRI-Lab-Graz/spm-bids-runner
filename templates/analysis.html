@@ -24,6 +24,11 @@
     <div class="row mb-4">
         <div class="col-12">
             <div class="d-flex flex-wrap gap-2 p-3 align-items-center analysis-action-bar">
+                {% if current_project_id %}
+                <a class="btn btn-outline-primary" id="btn-view-results" href="/results/{{ current_project_id }}">
+                    <i class="fas fa-brain me-2"></i>View results
+                </a>
+                {% endif %}
                 <button type="button" class="btn btn-outline-secondary" id="btn-load-config">
                     <i class="fas fa-folder-open me-2"></i>Load
                 </button>
