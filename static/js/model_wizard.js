@@ -260,7 +260,6 @@ function takeBuilderReturn() {
             if (read(LAUNCH_KEY)?.launchId === state.launchId) sessionStorage.removeItem(LAUNCH_KEY);
             sessionStorage.removeItem(STATE_KEY);
         }
-        if (state.projectId !== WIZ.projectId) return null;
         const old = list(state.instructions);
         return {...state, ticks: state.ticks && typeof state.ticks === 'object' ? state.ticks : {}, modulators: list(state.modulators),
                 rows: list(state.rows), oldInstructions: old, instructions: steps || old};  // Back: the same list, counted once

@@ -277,7 +277,7 @@ def test_a_build_does_not_leak_a_cached_scan_between_folders(tmp_path):
 
 def test_files_truncated_adds_preview_warning(tmp_path):
     with mock.patch("webapp.web_wizard_api.scan_events", return_value={
-            "columns": {"trial_type": ["a"]}, "numeric": [], "files": 300, "truncated": [], "files_truncated": True}):
+            "columns": {"trial_type": ["a"]}, "numeric": [], "files": 300, "files_truncated": True}):
         res = post("/api/wizard/build", {**paths(tmp_path), "choices": choices(nuisance="none"), "preflight": False})
     assert any("only the first 300" in w for w in res.get_json()["preview"]["warnings"])
 
@@ -345,3 +345,10 @@ def test_transform_conditions_missing_folder_or_task(tmp_path):
     bids = paths(tmp_path)["bids_dir"]
     for task in ("nope", "../x", None):
         assert post("/api/transform/conditions", {"bids_dir": bids, "task": task, "instructions": []}).status_code == 400
+
+
+def test_a_count_error_during_the_build_is_json_400(tmp_path):
+    # the task can vanish between the cached scan and the count; that is the same 400 the conditions route gives
+    with mock.patch("webapp.web_wizard_api.condition_counts", side_effect=ValueError("task not found: x")):
+        res = post("/api/wizard/build", {**paths(tmp_path), "choices": choices(nuisance="none"), "preflight": False})
+    assert res.status_code == 400 and res.get_json()["error"] == "task not found: x"

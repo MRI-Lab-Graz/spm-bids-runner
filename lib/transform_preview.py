@@ -14,7 +14,7 @@ import warnings as _warnings
 from itertools import product
 from pathlib import Path
 
-from lib.model_wizard import bids_tasks, events_files
+from lib.model_wizard import MAX_FILES, bids_tasks, events_files
 from lib.tsv import duplicates, read_tsv
 
 _NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?|[+-]?inf", re.I | re.A)  # what str2double reads, minus complex
@@ -36,9 +36,6 @@ _FAIL_WITHOUT_COLUMNS = {"add", "subtract", "multiply", "divide", "power", "and"
                          "constant", "split"}  # checked in the image: these error with neither Input nor Output
 
 
-MAX_FILES = 300
-
-
 def condition_counts(bids_dir, task, instructions):
     """Every condition the steps leave (trial_type.* and the values of the columns steps write; a true/false Factor
     column is a bare ref) with its trials per events file, and whether the wizard ticks it by default."""
@@ -46,6 +43,8 @@ def condition_counts(bids_dir, task, instructions):
     if task not in bids_tasks(root):  # also keeps the file names below inside the dataset
         raise ValueError(f"task not found: {task}")
     # ponytail: subject/session-level inherited events files (sub-01/sub-01_task-x_events.tsv) are not counted
+    # ponytail: events with an onset at or after the run's end are counted, though bidspm drops them, so a count can
+    # exceed the design matrix's trials; reading each run's length from its BOLD file would fix it
     files = events_files(root, task) or [p for p in [root / f"task-{task}_events.tsv"] if p.is_file()]
     warnings, notes, unknown, runs = [] if files else [f"no events files for task {task}"], {}, set(), []
     if len(files) > MAX_FILES:
@@ -230,9 +229,7 @@ def _kind(values):
     """bidspm's type: num (double), str (cellstr), cell (strings mixed with numbers or NaN), bool (logical)."""
     if values and all(type(v) is bool for v in values):
         return "bool"
-    if all(v is None or (isinstance(v, (int, float)) and type(v) is not bool) for v in values):
-        return "num"
-    return "str" if all(type(v) is str for v in values) else "cell"
+    return "num" if all(v is None or _is_number(v) for v in values) else _cell_kind(values)
 
 
 def _cell_kind(values):
