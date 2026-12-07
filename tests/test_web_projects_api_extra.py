@@ -114,6 +114,81 @@ class TestBuildProjectPreflightResults(unittest.TestCase):
             self.assertEqual(results["smooth"]["value"], "No")
 
 
+def _study(root, n_subjects, done, space="MNI152NLin2009cAsym"):
+    """root/bids with n subjects and root/fmriprep with preprocessed BOLD (in `space`) for the first `done` of them."""
+    bids, fmriprep = root / "bids", root / "fmriprep"
+    (bids).mkdir()
+    (fmriprep).mkdir()
+    (bids / "dataset_description.json").write_text('{"BIDSVersion": "1.9.0"}', encoding="utf-8")
+    (fmriprep / "dataset_description.json").write_text("{}", encoding="utf-8")
+    for n in range(1, n_subjects + 1):
+        (bids / f"sub-{n:02d}").mkdir()
+        if n <= done:
+            func = fmriprep / f"sub-{n:02d}" / "func"
+            func.mkdir(parents=True)
+            (func / f"sub-{n:02d}_task-x_space-{space}_desc-preproc_bold.nii.gz").write_text("", encoding="utf-8")
+    return str(bids), str(fmriprep)
+
+
+class TestCardStatus(unittest.TestCase):
+    def results(self, n_subjects, done, space="", made_in="MNI152NLin2009cAsym"):
+        with tempfile.TemporaryDirectory() as tmp:
+            bids, fmriprep = _study(Path(tmp), n_subjects, done, made_in)
+            return _build_project_preflight_results(_config(bids_folder=bids, fmriprep_folder=fmriprep, space=space))
+
+    def test_all_subjects_preprocessed_is_ok(self):
+        r = self.results(2, 2)["fmriprep_folder"]
+        self.assertEqual((r["status"], r["value"]), ("ok", "fMRIPrep 2/2"))
+
+    def test_some_subjects_preprocessed_is_warning_naming_up_to_ten_missing(self):
+        r = self.results(26, 1)["fmriprep_folder"]
+        self.assertEqual((r["status"], r["value"]), ("warning", "fMRIPrep 1/26"))
+        self.assertIn("sub-02", r["message"])
+        self.assertIn("sub-11", r["message"])
+        self.assertNotIn("sub-12", r["message"])
+        self.assertIn("15 more", r["message"])
+
+    def test_no_subject_preprocessed_is_error(self):
+        r = self.results(2, 0)["fmriprep_folder"]
+        self.assertEqual((r["status"], r["value"]), ("error", "fMRIPrep 0/2"))
+        self.assertIn("No subject", r["message"])
+
+    def test_the_projects_space_is_used(self):
+        self.assertEqual(self.results(2, 2, made_in="T1w")["fmriprep_folder"]["status"], "error")
+        self.assertEqual(self.results(2, 2, space="T1w", made_in="T1w")["fmriprep_folder"]["status"], "ok")
+
+    def test_without_bids_folder_the_old_folder_check_stays(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, fmriprep = _study(Path(tmp), 1, 0)
+            r = _build_project_preflight_results(_config(fmriprep_folder=fmriprep))["fmriprep_folder"]
+            self.assertEqual(r["status"], "ok")
+            self.assertNotIn("value", r)
+
+    def bids_badge(self, project=None, description='{"BIDSVersion": "1.9.0"}'):
+        with tempfile.TemporaryDirectory() as tmp:
+            if description is not None:
+                Path(tmp, "dataset_description.json").write_text(description, encoding="utf-8")
+            if project is not None:
+                Path(tmp, "project.json").write_text(json.dumps(project), encoding="utf-8")
+            return _build_project_preflight_results(_config(bids_folder=tmp))["bids_folder"]
+
+    def test_bids_badge_says_bids_prism_or_legacy(self):
+        r = self.bids_badge()
+        self.assertEqual((r["status"], r["value"]), ("ok", "BIDS"))
+        self.assertIn("no project.json with a PRISM marker", r["message"])
+        r = self.bids_badge({"PRISM": {"Version": "1"}})
+        self.assertEqual((r["status"], r["value"]), ("ok", "PRISM"))
+        self.assertIn("PRISM marker", r["message"])
+        r = self.bids_badge({"TaskDefinitions": {}})
+        self.assertEqual((r["status"], r["value"]), ("ok", "PRISM (legacy)"))
+        self.assertIn("legacy", r["message"])
+
+    def test_bids_badge_keeps_the_missing_description_warning(self):
+        r = self.bids_badge({"PRISM": {}}, description=None)
+        self.assertEqual((r["status"], r["value"]), ("warning", "PRISM"))
+        self.assertIn("no dataset_description.json", r["message"])
+
+
 class TestProjectRoutesExtra(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -172,6 +247,40 @@ class TestProjectRoutesExtra(unittest.TestCase):
 
         config_response = self.client.get(f"/api/projects/{project['id']}/config")
         self.assertEqual(config_response.get_json()["bids_folder"], "/imported/bids")
+
+    def test_validate_runs_the_validator_in_auto_mode_on_the_bids_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self._create_project(bids_folder=tmp)
+            items = [{"id": "validator", "severity": "error", "subject": None, "message": "<b>E1</b>", "fix": "Fix it"},
+                     {"id": "validator", "severity": "warn", "subject": None, "message": "1 warning", "fix": ""}]
+            calls = []
+            with patch("webapp.web_projects_api.check_validator", lambda *a: calls.append(a) or items):
+                response = self.client.post(f"/api/projects/{project['id']}/validate")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.get_json(), {"status": "error", "items": items})
+            self.assertEqual(calls, [(Path(tmp), "auto")])
+            with patch("webapp.web_projects_api.check_validator", lambda *a: items[1:]):
+                self.assertEqual(self.client.post(f"/api/projects/{project['id']}/validate").get_json()["status"], "warn")
+            with patch("webapp.web_projects_api.check_validator", lambda *a: []):
+                self.assertEqual(self.client.post(f"/api/projects/{project['id']}/validate").get_json()["status"], "ok")
+
+    def test_validate_refuses_missing_project_and_missing_bids_folder(self):
+        with patch("webapp.web_projects_api.check_validator", side_effect=AssertionError("must not run")):
+            self.assertEqual(self.client.post("/api/projects/does-not-exist/validate").status_code, 404)
+            for folder in ("", "/no/such/dir"):
+                project = self._create_project(bids_folder=folder)
+                response = self.client.post(f"/api/projects/{project['id']}/validate")
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("BIDS folder", response.get_json()["error"])
+
+    def test_validate_crash_is_json_with_an_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = self._create_project(bids_folder=tmp)
+            with patch("webapp.web_projects_api.check_validator", side_effect=RuntimeError("boom")):
+                response = self.client.post(f"/api/projects/{project['id']}/validate")
+            self.assertEqual(response.status_code, 500)
+            self.assertIn("id", response.get_json())
+            self.assertNotIn("boom", response.get_json()["error"])
 
     def test_get_update_delete_duplicate_preflight_404_for_missing_project(self):
         missing_id = "does-not-exist"

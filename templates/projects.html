@@ -107,6 +107,11 @@
                                     <span class="ms-1">Smooth</span>
                                 </span>
                             </div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary btn-validate mt-2"
+                                    title="Run the dataset validator on the BIDS folder (can take a minute)">
+                                <i class="fas fa-clipboard-check me-1"></i>Validate
+                            </button>
+                            <div class="validate-result x-small mt-1" style="white-space: pre-line;"></div>
                         </div>
                         
                         <!-- Timestamps -->
@@ -523,6 +528,32 @@ document.addEventListener('DOMContentLoaded', function() {
     
     // Fetch preflight checks on page load
     fetchPreflightChecks();
+
+    // Validate: runs the dataset validator on demand (slow); messages are shown as text
+    document.querySelectorAll('.btn-validate').forEach(btn => btn.addEventListener('click', async () => {
+        const container = btn.closest('.preflight-checks');
+        const out = container.querySelector('.validate-result');
+        const icon = btn.querySelector('i');
+        btn.disabled = true;
+        icon.className = 'fas fa-spinner fa-spin me-1';
+        out.className = 'validate-result x-small mt-1 text-muted';
+        out.textContent = 'Validating...';
+        try {
+            const response = await fetch(`/api/projects/${container.dataset.projectId}/validate`, {method: 'POST'});
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error + (data.id ? ` (error id ${data.id})` : ''));
+            const colour = {ok: 'text-success', warn: 'text-warning', error: 'text-danger'}[data.status] || '';
+            out.className = `validate-result x-small mt-1 ${colour}`;
+            out.textContent = [`Validator: ${data.status}`].concat(data.items.map(
+                i => `${i.severity}: ${i.message}${i.fix ? ' (' + i.fix + ')' : ''}`)).join('\n');
+        } catch (error) {
+            out.className = 'validate-result x-small mt-1 text-danger';
+            out.textContent = `Validation failed: ${error.message}`;
+        } finally {
+            btn.disabled = false;
+            icon.className = 'fas fa-clipboard-check me-1';
+        }
+    }));
     
     // Auto-detect spaces from fMRIPrep folder
     async function detectSpaces(fmriprepPath, selectElement, loaderElement) {
