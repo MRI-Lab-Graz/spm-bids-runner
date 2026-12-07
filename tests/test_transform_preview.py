@@ -141,7 +141,7 @@ def test_query_numbers_bidspm_fails_on(query):
     assert out == {} and "bidspm stops" in warnings[0]
 
 
-@pytest.mark.parametrize("query", ["t==\\<go\\>", "t==[[:lower:]]+", "t==[[a]", "t==[a--b]"])
+@pytest.mark.parametrize("query", ["t==\\<go\\>", "t==[[:lower:]]+", "t==[[a]", "t==[a--b]", "t==[[=g=]]o", "t==[[.g.]]o", "t==[^x[=g=]]+", "t==[x[.g.]]o"])
 def test_regex_outside_the_shared_dialect_is_unknown(query):
     cols = {"onset": [1.0], "duration": [1.0], "t": ["go"]}
     out, unknown, warnings = apply_steps(cols, [{"Name": "Filter", "Input": ["t"], "Query": query, "Output": ["x"]}])
@@ -178,3 +178,20 @@ def test_unreproduced_steps_without_columns(step, stops):
     cols = {"onset": [1.0], "duration": [1.0], "t": ["go"]}
     out, unknown, warnings = apply_steps(cols, [step])
     assert (out == {}) == stops and ("bidspm stops" in warnings[0]) == stops
+
+
+def test_query_keeps_non_ascii_blanks():
+    cols = {"onset": [1.0], "duration": [1.0], "t": ["go"]}
+    out, unknown, _ = apply_steps(cols, [{"Name": "Filter", "Input": ["t"], "Query": "t==go ", "Output": ["x"]}])
+    assert out["x"] == [None]
+    out, unknown, _ = apply_steps(cols, [{"Name": "Filter", "Input": ["t"], "Query": "t ==go", "Output": ["x"]}])
+    assert "x" not in out and "x" not in unknown  # no column called "t ": bidspm does nothing
+
+
+def test_full_width_digits_are_not_numbers(tmp_path):
+    p = tmp_path / "e.tsv"
+    p.write_text("onset\tduration\tn\n1\t1\t１\n2\t1\t2\n", encoding="utf-8")
+    assert read_columns(p)["n"] == ["１", "2"]
+    cols = {"onset": [1.0], "duration": [1.0], "rt": [0.3]}
+    out, unknown, warnings = apply_steps(cols, [{"Name": "Filter", "Input": ["rt"], "Query": "rt>０.2"}])
+    assert "rt" in unknown and warnings
