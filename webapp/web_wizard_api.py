@@ -11,6 +11,7 @@ from flask import Flask, jsonify, request
 from lib.model_wizard import NUISANCE_PRESETS, WizardError, bids_tasks, build_model, catalog, scan_events
 from lib.preflight import run_preflight_from_config
 from lib.safe_paths import UnsafePath, safe_target
+from lib.transform_preview import condition_counts
 from webapp.web_discovery_model_api import _discover_confound_info
 
 
@@ -84,6 +85,20 @@ def register_wizard_routes(app: Flask, resolve_fs_path, is_inside_bids_dir=None)
         return jsonify({**_cached_scan(bids_dir, fmriprep_dir, data.get("task"), refresh=True), "bids_dir": bids_dir, "fmriprep_dir": fmriprep_dir,  # resolved (~, relative): the readiness job needs real paths
                         "catalog": catalog(),
                         "nuisance_presets": NUISANCE_PRESETS})
+
+    @app.route("/api/transform/conditions", methods=["POST"])
+    def transform_conditions():
+        data = _body()
+        steps = (data or {}).get("instructions")
+        if not isinstance(steps, list) or not all(isinstance(s, dict) for s in steps):
+            return jsonify({"error": "expected a JSON object with 'instructions', a list of objects"}), 400
+        bids_dir = _dirs(data)[0]
+        if not os.path.isdir(bids_dir):
+            return jsonify({"error": f"BIDS folder not found: {bids_dir}"}), 404
+        try:
+            return jsonify(condition_counts(bids_dir, data.get("task"), steps))
+        except ValueError as exc:  # unknown task
+            return jsonify({"error": str(exc)}), 400
 
     @app.route("/api/wizard/build", methods=["POST"])
     def wizard_build():
