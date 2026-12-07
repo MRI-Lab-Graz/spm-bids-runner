@@ -421,9 +421,9 @@
           </div>
           <div>
             <div class="op-field-label">Query <span class="text-danger">*</span>
-              <span class="text-muted fw-normal ms-1" style="font-size:.68rem;">e.g. <code>trial_type == 'go'</code> or <code>trial_type==^(a|b)$</code> for multiple values</span>
+              <span class="text-muted fw-normal ms-1" style="font-size:.68rem;">e.g. <code>trial_type == go</code> or <code>trial_type==^(a|b)$</code> for multiple values</span>
             </div>
-            <input type="text" class="form-control form-control-sm" data-field="Query" placeholder="trial_type == 'value'">
+            <input type="text" class="form-control form-control-sm" data-field="Query" placeholder="trial_type == value">
           </div>
           <div>
             <div class="op-field-label">Output <span class="text-danger">*</span></div>
@@ -756,7 +756,7 @@
       // clause would ever be applied).
       function buildEqualityQuery(col, values) {
         if (!values.length) return '';
-        if (values.length === 1) return `${col}=='${values[0]}'`;
+        if (values.length === 1) return `${col}==${values[0]}`;
         return `${col}==^(${values.join('|')})$`;
       }
 
@@ -910,6 +910,11 @@
         const bound = field => card.querySelector(`[data-field="${field}"]`)?.value.trim();
         if (card.dataset.opType === 'Threshold' && !bound('MinThreshold') && !bound('MaxThreshold')) missing.push('Min or Max threshold');
         if (missing.length) issues.push(`Op ${index + 1} (${card.dataset.opType}) is missing ${missing.join(', ')}.`);
+        const query = card.querySelector('[data-field="Query"]')?.value || '';
+        const operator = ['>=', '<=', '==', '~=', '>', '<'].find(op => query.includes(op));  // bids-matlab get_query order
+        if (operator && /^\s*['"]/.test(query.slice(query.indexOf(operator) + operator.length))) {
+          issues.push('Remove the quotes in the Filter query: bidspm treats them as part of the value, so no trial would match.');
+        }
       });
       return issues;
     }
