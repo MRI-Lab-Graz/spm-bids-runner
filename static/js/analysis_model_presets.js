@@ -488,7 +488,6 @@
             getEdgeAvailableContrastNames,
             getIncomingContrastNamesForNode,
             getSuggestedModelTermsForNode,
-            getSuggestedConditionTermsForNode,
             getTransformerModelXRegressorsForNode
         };
     }
