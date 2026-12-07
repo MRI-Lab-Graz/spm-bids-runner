@@ -157,6 +157,90 @@ class TestTransformerHandoff(unittest.TestCase):
                          ["cond_out.a", "cond_out.b"])
         self.assertEqual(self.errors, [])
 
+    # ---- the new-conditions list never offers refs counted for another apply, model, task or steps ----
+    def steps(self, output):
+        return [{"Name": "Concatenate", "Input": ["trial_type"], "Output": output}]
+
+    def list_for(self, output, wait=True):
+        """Puts the steps into the draft (as an apply does) and lists their conditions; wait=False leaves it pending."""
+        self.page.evaluate("""(steps) => {
+            modelEditorDraft.Nodes[0].Transformations = {Transformer: 'bidspm', Instructions: steps};
+            window.listing = showNewConditions({instructions: steps, generatedColumns: [steps[0].Output]});
+        }""", self.steps(output))
+        if wait:
+            self.page.evaluate("window.listing")
+
+    def listed(self):
+        return self.page.evaluate("[...document.querySelectorAll('#new-conditions input')].map(b => b.value)")
+
+    def add_disabled(self):
+        return self.page.evaluate("document.getElementById('btn-add-new-conditions').disabled")
+
+    def hold_requests(self, count=1):
+        held = []
+        self.page.route("**/api/transform/conditions",
+                        lambda route: held.append(route) if len(held) < count else route.continue_())
+        return held
+
+    def wait_held(self, held, n=1):
+        for _ in range(100):
+            if len(held) >= n:
+                return
+            self.page.wait_for_timeout(50)
+        self.fail("request not seen")
+
+    def test_a_failed_count_leaves_no_list_to_add(self):
+        self.open_analysis_editor()
+        self.list_for("cond_out")
+        self.assertEqual(self.listed(), ["cond_out.a", "cond_out.b"])
+        self.assertFalse(self.add_disabled())
+        self.page.route("**/api/transform/conditions",
+                        lambda route: route.fulfill(status=400, content_type="application/json", body='{"error": "task not found: x"}'))
+        self.list_for("cond_out")
+        self.assertEqual(self.listed(), [])
+        self.assertTrue(self.add_disabled())
+        self.assertIn("task not found: x", self.page.inner_text("#new-conditions-status"))
+
+    def test_a_count_that_returns_after_another_model_was_loaded_is_dropped(self):
+        self.open_analysis_editor()
+        self.list_for("cond_out")
+        held = self.hold_requests()
+        self.list_for("cond_out", wait=False)
+        self.wait_held(held)
+        self.assertEqual(self.listed(), [])  # cleared at once, not left from the last apply
+        self.assertTrue(self.add_disabled())
+        self.page.evaluate("showNewConditions(null)")  # what openModelEditor does for another model
+        held[0].continue_()
+        self.page.evaluate("window.listing")
+        self.assertEqual(self.listed(), [])
+        self.assertTrue(self.add_disabled())
+        self.assertTrue(self.page.evaluate("document.getElementById('new-conditions-panel').hidden"))
+
+    def test_a_second_apply_wins_over_a_slow_first_one(self):
+        self.open_analysis_editor()
+        held = self.hold_requests()
+        self.list_for("first", wait=False)
+        self.wait_held(held)
+        self.page.evaluate("() => { window.first = window.listing; }")  # a returned promise would be awaited
+        self.list_for("second")
+        held[0].continue_()
+        self.page.evaluate("window.first")
+        self.assertEqual(self.listed(), ["second.a", "second.b"])
+
+    def test_add_is_refused_when_the_task_or_steps_changed_after_listing(self):
+        self.open_analysis_editor()
+        x = "modelEditorDraft.Nodes[0].Model.X"
+        for change in ("modelEditorDraft.Input.task = ['other']",
+                       "modelEditorDraft.Nodes[0].Transformations.Instructions[0].Output = 'renamed'"):
+            with self.subTest(change=change):
+                self.list_for("cond_out")
+                self.page.evaluate(f"{x} = [1]")
+                self.page.evaluate(change)
+                self.page.evaluate("addNewConditionsToModel()")  # the workspace stage is not on screen here
+                self.assertEqual(self.page.evaluate(x), [1])
+                self.assertIn("changed since the conditions were counted", self.page.inner_text("#new-conditions-status"))
+                self.page.evaluate("modelEditorDraft.Input.task = ['motor']")
+
     def test_a_leftover_wizard_payload_is_not_applied_to_the_analysis_model(self):
         self.open_analysis_editor()
         self.go_to_builder()
