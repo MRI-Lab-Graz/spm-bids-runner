@@ -96,6 +96,8 @@ step by hand: a contrast that still lists a condition you removed from `X` point
    - **Regressors** lists every condition the events give after those steps, each with its trials in total and per run
      (a condition with a run without trials is marked). Tick the ones to model; you never type `column.value`. Parametric
      modulators (a numeric column, polynomial order 1 to 3) are added here; they go into `ParametricModulations` under `Model.Software.SPM`.
+     The counts include events whose onset is at or after the end of the run, which bidspm drops, so a count can be
+     higher than the number of trials in the design matrix.
    - **Contrasts**: "One contrast per regressor", plus a weight table with one column per regressor and one row per
      contrast (an empty cell is 0).
    - Two regressors that SPM would give the same name (the part after the first `.`, e.g. `trial_type.a` and

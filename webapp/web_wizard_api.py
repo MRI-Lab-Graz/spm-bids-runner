@@ -8,7 +8,7 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request
 
-from lib.model_wizard import NUISANCE_PRESETS, WizardError, bids_tasks, build_model, scan_events, transformation_steps
+from lib.model_wizard import NUISANCE_PRESETS, bids_tasks, build_model, scan_events, transformation_steps
 from lib.preflight import run_preflight_from_config
 from lib.safe_paths import UnsafePath, safe_target
 from lib.transform_preview import condition_counts
@@ -64,12 +64,12 @@ def _cached_counts(bids_dir, task, instructions):
 def _scan(bids_dir, fmriprep_dir, task, with_confounds=True):
     tasks = bids_tasks(bids_dir)
     task = task if task in tasks else (tasks[0] if tasks else "")
-    events = scan_events(bids_dir, task) if task else {"columns": {}, "numeric": [], "files": 0, "truncated": [], "files_truncated": False, "warnings": []}
+    events = scan_events(bids_dir, task) if task else {"columns": {}, "numeric": [], "files": 0, "files_truncated": False, "warnings": []}
     confounds = (_discover_confound_info(Path(fmriprep_dir), [task] if task else None)
                  if with_confounds and fmriprep_dir else {"columns": []})
     return {"tasks": tasks, "task": task, "columns": events["columns"],
             "numeric": events["numeric"], "confound_columns": confounds["columns"],
-            "truncated": events["truncated"], "events_files": events["files"],
+            "events_files": events["files"],
             "files_truncated": events.get("files_truncated", False), "warnings": events.get("warnings", [])}
 
 
@@ -147,7 +147,7 @@ def register_wizard_routes(app: Flask, resolve_fs_path, is_inside_bids_dir=None)
             task = choices.get("task")
             counts = _cached_counts(bids_dir, task, transformation_steps(choices)) if task in scan["tasks"] else None  # else build_model names the tasks
             result = build_model(choices, scan, counts)
-        except WizardError as exc:
+        except ValueError as exc:  # a WizardError, or condition_counts' unknown task (gone since the cached scan)
             return jsonify({"error": str(exc), "columns": getattr(exc, "columns", None)}), 400
         result["preview"]["warnings"] += scan.get("warnings", [])
         if scan.get("files_truncated"):

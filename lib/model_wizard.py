@@ -35,9 +35,6 @@ def _t_contrast(name, conditions, weights):
 
 
 def _contrast_name(ref):
-    head, _, tail = ref.partition(".")
-    if head == tail:  # renamed split regressor "<out>.<out>"
-        ref = head
     name = re.sub(r"[^A-Za-z0-9_]+", "_", ref.removeprefix("trial_type.")).strip("_")
     if not name:
         value = ref.removeprefix("trial_type.")
@@ -299,11 +296,14 @@ def events_files(bids_dir, task):
                   if p.name.startswith("sub-") and p.name.endswith("_events.tsv") and f"_task-{task}_" in p.name)
 
 
-def scan_events(bids_dir, task, max_files=300, max_values=200):
+MAX_FILES = 300  # events files read per task by the scan and the counts
+
+
+def scan_events(bids_dir, task, max_files=MAX_FILES):
     """Union of every events column and value over all subjects of a task (plus a dataset-level events file)."""
     root = Path(bids_dir)
     files = sorted(set(events_files(root, task)) | set(root.glob(f"task-{task}_events.tsv")))
-    values, numeric_bad, truncated, used, warnings, all_na = {}, set(), set(), 0, [], {}
+    values, numeric_bad, used, warnings, all_na = {}, set(), 0, [], {}
     for path in files[:max_files]:
         try:
             cols, rows = read_tsv(path)
@@ -327,16 +327,11 @@ def scan_events(bids_dir, task, max_files=300, max_values=200):
                     float(val)
                 except ValueError:
                     numeric_bad.add(col)
-                if val in seen:
-                    continue
-                if len(seen) >= max_values:
-                    truncated.add(col)
-                else:
-                    seen.add(val)
+                seen.add(val)
     warnings += [f"column {c} is n/a in every row of {len(f)} events file(s) (e.g. {f[0]}); a Filter on it "
                  f"crashes those subjects in bidspm: exclude them or fix the events"
                  for c, f in sorted(all_na.items()) if values.get(c)]  # columns without any value are not offered
     return {"files_truncated": len(files) > max_files, "all_na_files": {c: len(f) for c, f in sorted(all_na.items())},
             "columns": {c: sorted(v) for c, v in values.items()},
             "numeric": sorted(c for c, v in values.items() if v and c not in numeric_bad),
-            "files": used, "truncated": sorted(truncated), "warnings": warnings}
+            "files": used, "warnings": warnings}

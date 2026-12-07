@@ -18,7 +18,7 @@ def test_union_across_subjects_numeric_and_na(tmp_path):
     write(tmp_path, "sub-02/func/sub-02_task-other_events.tsv", ev((1, 1, "zzz", "1")))
     r = scan_events(tmp_path, "x")
     assert r["columns"] == {"trial_type": ["a", "b"], "rt": ["0.5", "0.7"]}
-    assert r["numeric"] == ["rt"] and r["files"] == 2 and r["truncated"] == []
+    assert r["numeric"] == ["rt"] and r["files"] == 2
 
 
 def test_bom_unreadable_and_dataset_level(tmp_path):
@@ -30,10 +30,10 @@ def test_bom_unreadable_and_dataset_level(tmp_path):
     assert r["columns"]["trial_type"] == ["a", "c"] and r["files"] == 2
 
 
-def test_truncation_reported(tmp_path):
-    write(tmp_path, "sub-01/func/sub-01_task-x_events.tsv", ev(*[(i, 1, f"c{i}", "1") for i in range(5)]))
-    r = scan_events(tmp_path, "x", max_values=3)
-    assert len(r["columns"]["trial_type"]) == 3 and "trial_type" in r["truncated"] and "rt" not in r["truncated"]
+def test_every_value_is_kept(tmp_path):  # the trial_type values are the default ticks when the counts fail
+    write(tmp_path, "sub-01/func/sub-01_task-x_events.tsv", ev(*[(i, 1, f"c{i}", "1") for i in range(250)]))
+    r = scan_events(tmp_path, "x")
+    assert len(r["columns"]["trial_type"]) == 250 and "truncated" not in r
 
 
 def test_files_truncated_reported(tmp_path):

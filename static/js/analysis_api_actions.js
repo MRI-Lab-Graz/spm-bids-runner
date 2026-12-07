@@ -277,12 +277,9 @@ async function openModelEditor(options = {}) {
 let newConditionsSeq = 0;
 let newConditionsCountedFor = null;
 
-function newConditionsKey(instructions) {
-    return JSON.stringify([[].concat(modelEditorDraft?.Input?.task ?? [])[0], runNodes().map(() => instructions)]);
-}
-
-function currentConditionsKey() {
-    return JSON.stringify([[].concat(modelEditorDraft?.Input?.task ?? [])[0], runNodes().map(node => node.Transformations?.Instructions ?? [])]);
+// The task and each Run node's steps: those being applied (instructions) or those now in the draft.
+function conditionsKey(instructions) {
+    return JSON.stringify([[].concat(modelEditorDraft?.Input?.task ?? [])[0], runNodes().map(node => instructions ?? node.Transformations?.Instructions ?? [])]);
 }
 
 async function showNewConditions(result) {
@@ -297,7 +294,7 @@ async function showNewConditions(result) {
     status.textContent = '';
     if (!result) return;
     const tasks = [].concat(modelEditorDraft?.Input?.task ?? []);
-    const key = newConditionsKey(result.instructions);
+    const key = conditionsKey(result.instructions);
     let res, data;
     try {
         res = await fetch('/api/transform/conditions', {
@@ -332,7 +329,7 @@ function runNodes() {
 // an old regressor is the user's edit in the design-matrix panel. Refused when two regressors would share an SPM name.
 function addNewConditionsToModel() {
     const status = document.getElementById('new-conditions-status');
-    if (newConditionsCountedFor !== currentConditionsKey()) {
+    if (newConditionsCountedFor !== conditionsKey()) {
         status.textContent = 'The task or the transformer steps changed since the conditions were counted; apply the Transformer Builder again.';
         return;
     }

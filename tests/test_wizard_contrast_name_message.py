@@ -13,3 +13,7 @@ def test_a_value_with_no_ascii_word_character_gets_an_honest_message():
 
 def test_a_value_with_some_ascii_still_builds():
     assert _contrast_name("trial_type.café") == "caf"
+
+
+def test_a_ref_whose_column_and_value_match_keeps_both():
+    assert _contrast_name("x.x") == "x_x"
