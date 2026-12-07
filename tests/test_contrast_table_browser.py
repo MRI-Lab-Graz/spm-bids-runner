@@ -78,6 +78,43 @@ class TestContrastTable(unittest.TestCase):
             {"Name": "x", "ConditionList": ["trial_type.b", "1", "trial_type.a"], "Weights": ["1", "-1", 0.5],
              "Test": "t", "Description": "d"}, F])
 
+    def test_typing_the_original_text_back_changes_nothing(self):
+        page = self.mount(contrasts=[X])
+        cell = page.locator('input.ct-weight[data-condition="trial_type.b"]')
+        cell.fill("2")
+        cell.fill("1")
+        self.assertEqual(self.contrasts(page), [X])
+
+    def test_clearing_every_cell_is_a_problem(self):
+        page = self.mount(contrasts=[X])
+        for condition in X["ConditionList"]:
+            page.locator(f'input.ct-weight[data-condition="{condition}"]').fill("")
+        problems = page.evaluate("t.problems()")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("every weight is 0", problems[0])
+
+    def test_entries_that_are_not_objects_are_kept_read_only(self):
+        page = self.mount(contrasts=[None, "junk", X])
+        self.assertEqual(self.contrasts(page), [None, "junk", X])
+        for i in (0, 1):
+            self.assertEqual(page.locator(".ct-row").nth(i).locator("input:enabled").count(), 0)
+        page.locator(".ct-row").nth(2).locator('input[data-condition="trial_type.a"]').fill("1")
+        self.assertEqual(self.contrasts(page)[:2], [None, "junk"])
+
+    def test_a_number_name_stays_a_number_when_a_cell_is_edited(self):
+        page = self.mount(contrasts=[dict(X, Name=5)])
+        page.locator('input.ct-weight[data-condition="trial_type.a"]').fill("1")
+        self.assertEqual(self.contrasts(page)[0]["Name"], 5)
+        page.locator("input.ct-name").fill("y")
+        self.assertEqual(self.contrasts(page)[0]["Name"], "y")
+
+    def test_test_cell_shows_what_the_contrast_has(self):
+        no_test = {k: v for k, v in X.items() if k != "Test"}
+        page = self.mount(contrasts=[no_test, F])
+        page.click("button.ct-add")
+        tests = [page.locator(".ct-row").nth(i).locator("td").nth(-2).inner_text() for i in range(3)]
+        self.assertEqual(tests, ["", "F", "t"])
+
     def test_problems(self):
         for name, cells, needle in [("", {"trial_type.a": "1"}, "Row 2"),
                                     ("x", {"trial_type.a": "1"}, "x"),
