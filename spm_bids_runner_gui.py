@@ -477,7 +477,7 @@ def _normalize_subject_ids(raw: Any) -> List[str]:
 
 register_page_routes(app, get_project_manager=lambda: project_manager)
 register_project_routes(app, get_project_manager=lambda: project_manager)
-register_preflight_routes(app)
+register_preflight_routes(app, get_project_manager=lambda: project_manager)
 register_results_routes(app, get_project_manager=lambda: project_manager)
 
 

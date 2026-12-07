@@ -2,12 +2,6 @@
 
 {% block title %}Analysis{% if project %} - {{ project.name }}{% endif %} - SPM BIDS Runner{% endblock %}
 
-{% block navbar_extra %}
-<span class="navbar-text ms-3 text-primary d-none d-lg-block">
-    <i class="fas fa-server me-1"></i> <span id="server-status">Connected</span>
-</span>
-{% endblock %}
-
 {% block content %}
 {% macro path_input(key, label, value, kind='dir', col='col-md-6', stage='') %}
 <div class="{{ col }}"{% if stage %} data-stage="{{ stage }}"{% endif %}>

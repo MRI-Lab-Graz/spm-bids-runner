@@ -78,7 +78,7 @@
                     {% endif %}
                 </ul>
                 <div class="navbar-nav">
-                    {% block navbar_extra %}{% endblock %}
+                    <button type="button" class="btn btn-sm align-self-center me-2 d-none" id="docker-status"></button>
                     <a class="nav-link text-danger" href="#" id="quitAppBtn">
                         <i class="fas fa-power-off me-1"></i>Quit
                     </a>
@@ -137,6 +137,7 @@
     <!-- Scripts -->
     <script src="{{ url_for('static', filename='vendor/bootstrap.bundle.min.js') }}"></script>
     <script src="{{ url_for('static', filename='js/dom_safe.js', v=static_version('js/dom_safe.js')) }}"></script>
+    <script src="{{ url_for('static', filename='js/docker_status.js', v=static_version('js/docker_status.js')) }}"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             document.getElementById('quitAppBtn')?.addEventListener('click', async function(e) {
