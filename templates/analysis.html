@@ -263,6 +263,17 @@
                                     </div>
                                 </div>
                                 <div class="form-check mt-2 pt-2 border-top">
+                                    <input class="form-check-input" type="checkbox" name="action" value="tfce" id="tfce" {% if project and 'tfce' in project.config.actions %}checked{% endif %}>
+                                    <label class="form-check-label" for="tfce">TFCE group test</label>
+                                    <div class="text-muted mt-1" style="font-size:.72rem; line-height:1.4;">
+                                        Is each contrast above zero across subjects? Needs the first-level <em>stats</em> of at least 8 subjects.
+                                    </div>
+                                    <select id="n_perm" class="form-select form-select-sm mt-1" style="max-width:18rem" aria-label="Permutations for TFCE">
+                                        <option value="1000">1000 permutations (minutes)</option>
+                                        <option value="5000">5000 permutations (to report)</option>
+                                    </select>
+                                </div>
+                                <div class="form-check mt-2 pt-2 border-top">
                                     <input class="form-check-input" type="checkbox" name="action" value="bms" id="bms">
                                     <label class="form-check-label" for="bms">
                                         BMS
