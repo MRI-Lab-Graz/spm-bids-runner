@@ -12,6 +12,7 @@
     function consumeTransformerPayload(payload, targetModelPath) {
       const model = typeof getModel === 'function' ? getModel() : null;
       if (!payload || !model || typeof model !== 'object') return null;
+      if (payload.returnTo === 'wizard') return null;  // steps for the model wizard, never for this model
 
       const payloadProjectId = String(payload.projectId || '').trim();
       if (payloadProjectId && currentProjectId && payloadProjectId !== currentProjectId) {

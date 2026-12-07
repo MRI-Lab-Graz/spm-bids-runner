@@ -6,7 +6,7 @@ const LAUNCH_KEY = 'bidspm.transformerLaunchContext';
 const PENDING_KEY = 'bidspm.pendingTransformerModel';
 const wiz = {step: 'task', scanError: false, buildError: false, contrastError: false, edit: 0, built: 0, scan: null, preview: null, model: null, checked: null, runSeq: 0,
              instructions: [], counts: null, ticks: {}, vanished: [], modulators: [], table: null, columns: null, colKey: null, timer: null, seq: 0, scanSeq: 0, countSeq: 0,
-             pathEdited: false, nameEdited: false};
+             countError: '', pathEdited: false, nameEdited: false};
 const $ = (id) => document.getElementById(id);
 
 function el(tag, props = {}, ...kids) {
@@ -104,7 +104,7 @@ async function build() {
         wiz.contrastError = /^contrast |no contrasts|duplicate contrast/.test(data.error || '');  // lib/model_wizard.py _run_contrasts
         wiz.columns = (status === 200 ? data.preview.columns : data.columns) || wiz.columns;  // a contrast error still names them
         if (status !== 200) { refreshColumns(); WizardSteps.render(); return showError(data.error || `HTTP ${status}`); }
-        showError('');
+        showError(wiz.counts ? '' : wiz.countError);  // without counts the ticks are defaults: keep saying why
         wiz.preview = data.preview;
         wiz.model = data.model;
         renderReview(data.preview);
@@ -162,7 +162,8 @@ async function loadConditions(prev = new Set([...tickedRefs(), ...Object.keys(wi
     }
     if (seq !== wiz.countSeq) return false;
     wiz.counts = res.status === 200 ? res.data : null;
-    if (!wiz.counts) showError(`The conditions could not be counted: ${res.data.error || `HTTP ${res.status}`}`);
+    wiz.countError = wiz.counts ? '' : `The conditions could not be counted: ${res.data.error || `HTTP ${res.status}`}`;
+    if (!wiz.counts) showError(wiz.countError);
     const refs = new Set((wiz.counts?.conditions || []).map((c) => c.ref));
     wiz.vanished = wiz.counts ? [...prev].filter((r) => !refs.has(r)) : [];
     wiz.vanished.forEach((r) => delete wiz.ticks[r]);
@@ -215,6 +216,9 @@ function addModulator() {
 // ---- round trip to the Transformer Builder ---------------------------------------------------------------
 // The choices wait in sessionStorage; the builder loads the steps from the snapshot and its Apply comes back here.
 function openBuilder() {
+    // A row still being filled in is never sent; it would come back as an untouched row nothing checks.
+    const unfinished = wiz.table?.problems() || [];
+    if (unfinished.length) return showError(`Finish or remove the unfinished contrast first: ${unfinished[0]}`);
     const task = $('wiz-task').value;
     const launchId = `wizard-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     try {
@@ -234,20 +238,28 @@ function openBuilder() {
 }
 
 // The saved choices plus the builder's steps, or null. Only a return to this project's wizard from the launch that saved
-// them counts; any wizard return is consumed so it is never applied twice (or by the Analysis page).
+// them counts; any wizard return is consumed so it is never applied twice. Without a return (browser Back), the saved
+// choices of this project come back with their old steps.
 function takeBuilderReturn() {
     try {
         const read = (k) => { try { return JSON.parse(sessionStorage.getItem(k)); } catch (e) { return null; } };
         const back = read(PENDING_KEY);
-        if (back?.returnTo !== 'wizard') return null;
         const state = read(STATE_KEY);
-        [STATE_KEY, LAUNCH_KEY, PENDING_KEY].forEach((k) => sessionStorage.removeItem(k));
-        const steps = back.transformations?.Instructions;
-        if (!state || state.projectId !== WIZ.projectId || back.projectId !== WIZ.projectId || !state.launchId
-            || state.launchId !== back.launchId || !Array.isArray(steps)) return null;
         const list = (v) => (Array.isArray(v) ? v : []);
+        let steps;
+        if (back?.returnTo === 'wizard') {
+            [STATE_KEY, LAUNCH_KEY, PENDING_KEY].forEach((k) => sessionStorage.removeItem(k));
+            steps = back.transformations?.Instructions;
+            if (back.projectId !== WIZ.projectId || !state?.launchId || state.launchId !== back.launchId || !Array.isArray(steps)) return null;
+        } else {  // browser Back from the builder: no Apply, so the old steps
+            if (state?.projectId !== WIZ.projectId) return null;
+            if (read(LAUNCH_KEY)?.launchId === state.launchId) sessionStorage.removeItem(LAUNCH_KEY);
+            sessionStorage.removeItem(STATE_KEY);
+        }
+        if (state.projectId !== WIZ.projectId) return null;
+        const old = list(state.instructions);
         return {...state, ticks: state.ticks && typeof state.ticks === 'object' ? state.ticks : {}, modulators: list(state.modulators),
-                rows: list(state.rows), oldInstructions: list(state.instructions), instructions: steps};
+                rows: list(state.rows), oldInstructions: old, instructions: steps || old};  // Back: the same list, counted once
     } catch (e) {
         return null;
     }
@@ -325,8 +337,8 @@ async function loadScan(task, restored = null) {
     if (keep.value === 'custom') $('wiz-nuisance-details').open = true;
     renderSteps();
     WizardSteps.render();
-    if (restored) {  // count the old steps first: the conditions the new ones no longer give are named
-        await loadConditions(new Set());
+    if (restored && r.instructions !== r.oldInstructions) {  // count the old steps first: the conditions the new ones no longer give are named
+        if (!(await loadConditions(new Set())) || seq !== wiz.scanSeq) return;  // the user picked another task meanwhile
         wiz.instructions = r.instructions;
         renderSteps();
     }

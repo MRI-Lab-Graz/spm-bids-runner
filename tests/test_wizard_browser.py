@@ -707,6 +707,66 @@ class TestWizardPage(unittest.TestCase):
                          [["trial_type.a", False], ["trial_type.b", True]])
         self.assertIn("trial_type.item", page.inner_text("#wiz-cond-warnings"))
 
+    def test_the_builder_is_not_opened_while_a_contrast_row_is_unfinished(self):
+        for name, weights in (("", {"a": "1"}), ("half", {"a": "abc"})):
+            page = self.open_wizard()
+            self.add_contrast(page, name, **weights)
+            page.evaluate("wiz.step = 'transform'; WizardSteps.render()")  # an unfinished row blocks the strip
+            page.click("#wiz-open-builder")
+            page.wait_for_function("document.getElementById('wiz-error').innerText.includes('Row 1')")
+            self.assertIn("/model-wizard/", page.url)
+            self.assertEqual(self.storage(page), [None, None, None])
+            page.close()
+
+    def test_a_count_error_stays_visible_after_the_build(self):
+        page = self.browser.new_page()
+        page.route("**/api/transform/conditions", lambda r: r.fulfill(
+            status=400, body=json.dumps({"error": "bad <b>step</b>"}), content_type="application/json"))
+        page.goto(f"{self.base}/model-wizard/{self.project_id}", wait_until="networkidle")
+        page.wait_for_selector("#wiz-review .wiz-regressor")  # the build itself works (default ticks)
+        page.wait_for_function("wiz.edit === wiz.built")
+        self.assertIn("could not be counted: bad <b>step</b>", page.inner_text("#wiz-error"))
+
+    def test_a_task_change_during_the_restore_keeps_the_new_task_clean(self):
+        page = self.browser.new_page()
+        held = []
+
+        def counts(route):
+            if not held and route.request.post_data_json["task"] == "x":
+                held.append(route)  # the first count of the restore (the old steps) hangs
+            else:
+                route.continue_()
+        page.goto(f"{self.base}/model-wizard/{self.project_id}", wait_until="networkidle")
+        page.route("**/api/transform/conditions", counts)
+        page.evaluate("([k, v, pk, p]) => { sessionStorage.setItem(k, JSON.stringify(v)); sessionStorage.setItem(pk, JSON.stringify(p)); }",
+                      [STATE_KEY, {"projectId": self.project_id, "task": "x", "instructions": [], "launchId": "L9"}, PENDING_KEY,
+                       {"launchId": "L9", "returnTo": "wizard", "projectId": self.project_id,
+                        "transformations": {"Instructions": [FILTER]}}])
+        page.goto(f"{self.base}/model-wizard/{self.project_id}", wait_until="load")
+        page.wait_for_function("wiz.scan !== null")
+        while not held:
+            page.wait_for_timeout(50)
+        page.evaluate("wiz.step = 'task'; WizardSteps.render()")
+        page.select_option("#wiz-task", "y")
+        page.wait_for_function("wiz.scan.task === 'y' && wiz.counts && wiz.edit === wiz.built")
+        held.pop().continue_()
+        page.wait_for_timeout(1000)
+        self.assertEqual(page.evaluate("[wiz.instructions, $('wiz-task').value]"), [[], "y"])
+
+    def test_back_from_the_builder_restores_the_saved_choices(self):
+        page = self.browser.new_page()
+        page.goto(f"{self.base}/model-wizard/{self.project_id}", wait_until="networkidle")
+        page.evaluate("([k, v, lk, l]) => { sessionStorage.setItem(k, JSON.stringify(v)); sessionStorage.setItem(lk, JSON.stringify(l)); }",
+                      [STATE_KEY, {"projectId": self.project_id, "task": "x", "name": "kept", "nameEdited": True,
+                                   "instructions": [FILTER], "nuisance": "motion6", "launchId": "L3"},
+                       LAUNCH_KEY, {"launchId": "L3", "returnTo": "wizard", "projectId": self.project_id}])
+        page.goto(f"{self.base}/model-wizard/{self.project_id}", wait_until="networkidle")
+        page.wait_for_function("wiz.scan && wiz.counts && wiz.edit === wiz.built")
+        self.assertEqual(page.input_value("#wiz-name"), "kept")
+        self.assertEqual(page.evaluate("wiz.instructions"), [FILTER])
+        self.assertTrue(page.is_checked("#wiz-nuisance input[value=motion6]"))
+        self.assertEqual(self.storage(page), [None, None, None])
+
     def test_an_unknown_return_target_is_the_analysis_hand_off(self):
         page = self.browser.new_page()
         page.goto(f"{self.base}/transformer-builder/{self.project_id}", wait_until="networkidle")
