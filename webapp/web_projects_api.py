@@ -6,6 +6,7 @@ from typing import Callable
 
 from flask import Flask, jsonify, request
 
+from lib.preflight import ERROR, PRISM_KINDS, check_validator, fmriprep_progress, prism_status
 from lib.project_manager import ConfigImportError, ProjectConfig, _check_config_value
 
 
@@ -46,8 +47,27 @@ def _checked_config(config):
     return config
 
 
+def _fmriprep_count(bids_path, fmriprep_path, space):
+    """The fMRIPrep badge as 'fMRIPrep done/all' over the BIDS subjects; None without a BIDS folder with subjects."""
+    if not bids_path or not bids_path.is_dir():
+        return None
+    subjects, done = fmriprep_progress(bids_path, fmriprep_path, space)
+    if not subjects:
+        return None
+    value = f'fMRIPrep {len(done)}/{len(subjects)}'
+    missing = [f'sub-{s}' for s in subjects if s not in done]
+    if not missing:
+        return {'status': 'ok', 'message': f'All {len(subjects)} subjects preprocessed in {space}', 'value': value}
+    if not done:
+        return {'status': 'error', 'message': f'No subject has preprocessed BOLD in {space}', 'value': value}
+    more = f' and {len(missing) - 10} more' if len(missing) > 10 else ''
+    return {'status': 'warning', 'value': value,
+            'message': f'Not preprocessed in {space}: {", ".join(missing[:10])}{more}'}
+
+
 def _build_project_preflight_results(config) -> dict:
     results = {}
+    space = config.space or 'MNI152NLin2009cAsym'
 
     bids_path, bids_bad = _as_path(config.bids_folder)
     if bids_bad:
@@ -55,10 +75,12 @@ def _build_project_preflight_results(config) -> dict:
     elif not bids_path:
         results['bids_folder'] = {'status': 'na', 'message': 'Not configured'}
     elif bids_path.exists():
+        label, how = PRISM_KINDS[prism_status(bids_path)]
         if (bids_path / 'dataset_description.json').exists():
-            results['bids_folder'] = {'status': 'ok', 'message': 'Valid BIDS folder'}
+            results['bids_folder'] = {'status': 'ok', 'message': f'Valid BIDS folder; {label} ({how})', 'value': label}
         else:
-            results['bids_folder'] = {'status': 'warning', 'message': 'Folder exists but no dataset_description.json'}
+            results['bids_folder'] = {'status': 'warning', 'value': label,
+                                      'message': f'Folder exists but no dataset_description.json; {label} ({how})'}
     else:
         results['bids_folder'] = {'status': 'error', 'message': 'Folder not found'}
 
@@ -67,6 +89,8 @@ def _build_project_preflight_results(config) -> dict:
         results['fmriprep_folder'] = {'status': 'error', 'message': 'Path invalid'}
     elif not fmriprep_path:
         results['fmriprep_folder'] = {'status': 'na', 'message': 'Not configured'}
+    elif fmriprep_path.exists() and (fmriprep_count := _fmriprep_count(bids_path, fmriprep_path, space)):
+        results['fmriprep_folder'] = fmriprep_count
     elif fmriprep_path.exists():
         if (fmriprep_path / 'dataset_description.json').exists():
             results['fmriprep_folder'] = {'status': 'ok', 'message': 'Valid fMRIPrep folder'}
@@ -84,7 +108,6 @@ def _build_project_preflight_results(config) -> dict:
     else:
         results['events'] = {'status': 'na', 'message': 'BIDS folder not available'}
 
-    space = config.space or 'MNI152NLin2009cAsym'
     available_spaces = []
     if fmriprep_path and fmriprep_path.exists():
         for space_name in ['MNI152NLin2009cAsym', 'MNI152NLin6Asym', 'T1w']:
@@ -238,6 +261,19 @@ def register_project_routes(app: Flask, get_project_manager: ProjectManagerGette
             return jsonify(_build_project_preflight_results(project.config))
         except Exception as exc:
             return jsonify({'error': str(exc)}), 500
+
+    @app.route('/api/projects/<project_id>/validate', methods=['POST'])
+    def api_validate_project(project_id: str):
+        """Run the dataset validator (auto mode) on the project's BIDS folder; slow. Crashes -> the app's JSON 500 with an id."""
+        project = get_project_manager().load_project(project_id)
+        if not project:
+            return jsonify({'error': 'Project not found'}), 404
+        bids_path, _ = _as_path(project.config.bids_folder)
+        if not bids_path or not bids_path.is_dir():
+            return jsonify({'error': 'The BIDS folder is not set or not found'}), 400
+        items = check_validator(bids_path, 'auto')
+        status = 'error' if any(i['severity'] == ERROR for i in items) else 'warn' if items else 'ok'
+        return jsonify({'status': status, 'items': items})
 
     @app.route('/api/projects/<project_id>/config', methods=['GET'])
     def api_get_project_config(project_id: str):
