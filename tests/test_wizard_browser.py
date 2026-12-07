@@ -243,6 +243,25 @@ class TestWizardPage(unittest.TestCase):
         page.press("#wiz-nuisance-custom", "Tab")
         page.wait_for_function("document.getElementById('wiz-review').innerText.includes('2 columns')")
 
+    def test_a_comparison_broken_by_unticking_a_condition_does_not_trap_the_user(self):
+        page = self.open_wizard()
+        wizard_go_to(page, "contrasts")
+        self.open_pairs(page)
+        page.click("#wiz-add-pair")
+        page.fill("#wiz-pair-table input", "a_vs_b")
+        page.locator("#wiz-pair-table select").nth(0).select_option("trial_type.a")
+        page.locator("#wiz-pair-table select").nth(1).select_option("trial_type.b")
+        wizard_go_to(page, "task")
+        page.uncheck("#wiz-conditions input[value=a]")
+        page.wait_for_selector("#wiz-error:not([hidden])")
+
+        wizard_go_to(page, "contrasts")  # the step that holds the broken comparison must stay reachable
+        page.click("[data-wiz-btn=review]")  # but a broken model is still not passed on to review/save
+        self.assertIn('Finish "Contrasts" first', page.inner_text("#wiz-hint"))
+
+        page.click("#wiz-pair-table button[aria-label='Remove contrast']")
+        wizard_go_to(page, "review")
+
     def test_pair_table_adds_a_contrast(self):
         page = self.open_wizard()
         self.open_pairs(page)

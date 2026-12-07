@@ -401,6 +401,9 @@
                 </div>
             </div>
             <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary me-auto" id="btn-folder-mkdir">
+                    <i class="fas fa-folder-plus me-2"></i>New folder
+                </button>
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
                 <button type="button" class="btn btn-primary" id="btn-select-folder">
                     <i class="fas fa-check me-2"></i>Select Folder
@@ -719,7 +722,31 @@ document.addEventListener('DOMContentLoaded', function() {
     
     // Select folder button
     document.getElementById('btn-select-folder')?.addEventListener('click', selectFolder);
-    
+
+    // New folder inside the shown one; opening it afterwards also selects it
+    document.getElementById('btn-folder-mkdir')?.addEventListener('click', async function() {
+        const parent = folderBrowserSelectedPath;
+        const name = parent && prompt('Name of the new folder:')?.trim();
+        if (!name) return;
+        let error = 'A folder name must not contain "/" and must not be "." or "..".';
+        if (!name.includes('/') && name !== '.' && name !== '..') {
+            try {
+                const response = await fetch('/mkdir', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: `${parent.replace(/\/$/, '')}/${name}` })
+                });
+                const result = await response.json();
+                if (result.success) return loadFolderBrowser(result.path);
+                error = result.error;
+            } catch (e) {
+                error = 'Failed to create folder.';
+            }
+        }
+        document.getElementById('folder-browse-list').insertAdjacentHTML('afterbegin',
+            `<div class="alert alert-danger py-2 px-3 small mb-1">${escapeHtml(error)}</div>`);
+    });
+
     // Two projects may share a name (the id is what counts), but it is rarely intended: warn, do not forbid.
     // The comparison is trimmed and case-insensitive, against the projects listed on this page.
     function warnAboutDuplicateName(inputId, warningId, ownId) {
