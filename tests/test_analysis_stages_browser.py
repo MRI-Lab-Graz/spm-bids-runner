@@ -273,6 +273,16 @@ class TestAnalysisStages(unittest.TestCase):
         self.assertIn("bids", page.inner_text("[data-stage-btn=folders]"))
         self.assertEqual(page.inner_text("[data-stage-btn=run] .stage-btn-summary").strip(), "")
 
+    def test_filled_steps_are_ticked_also_after_the_current_one(self):
+        page = self.open_page()
+        for name in ("folders", "options"):
+            go_to_stage(page, name)
+            for step in ("folders", "model", "options", "run"):
+                done = "done" in page.get_attribute(f"[data-stage-btn={step}]", "class").split()
+                self.assertEqual(done, step not in (name, "run"), f"{step} while on {name}")
+                if done:
+                    self.assertTrue(page.inner_text(f"[data-stage-btn={step}] .stage-btn-summary").strip(), step)
+
     def test_summary_is_rendered_as_text(self):
         page = self.open_page()
         page.evaluate("""() => { const f = document.getElementById('input-MODELS_FILE'); f.value = '/x/<b>m.json';
