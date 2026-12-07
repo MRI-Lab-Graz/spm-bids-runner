@@ -18,6 +18,7 @@
 
     // Matrix weights (F tests) and lists the table cannot hold one-to-one are shown but not editable.
     function isReadOnly(c) {
+        if (!c || typeof c !== 'object') return true;
         const list = c.ConditionList, weights = c.Weights;
         return !Array.isArray(list) || !Array.isArray(weights) || list.length !== weights.length
             || new Set(list).size !== list.length || list.some((cond) => typeof cond !== 'string')
@@ -27,8 +28,8 @@
     function rowFrom(c) {
         const readOnly = isReadOnly(c);
         const orig = new Map(readOnly ? [] : c.ConditionList.map((cond, i) => [cond, c.Weights[i]]));
-        return {orig: c, name: String(c.Name ?? ''), readOnly, dirty: false, origWeights: orig,
-                cells: new Map([...orig].map(([cond, w]) => [cond, String(w)]))};
+        return {orig: c, name: String(c?.Name ?? ''), test: String(c?.Test ?? ''), readOnly, dirty: false,
+                origWeights: orig, cells: new Map([...orig].map(([cond, w]) => [cond, String(w)]))};
     }
 
     function el(tag, className, text) {
@@ -43,7 +44,7 @@
         const rows = contrasts.map(rowFrom);
 
         function used(row) {
-            if (row.readOnly) return Array.isArray(row.orig.ConditionList) ? row.orig.ConditionList.map(String) : [];
+            if (row.readOnly) return Array.isArray(row.orig?.ConditionList) ? row.orig.ConditionList.map(String) : [];
             return [...row.cells].filter(([, text]) => text.trim() !== '').map(([cond]) => cond);
         }
 
@@ -81,6 +82,7 @@
                 const name = el('input', 'ct-name form-control form-control-sm');
                 name.value = row.name;
                 name.disabled = row.readOnly;
+                if (!row.orig || typeof row.orig !== 'object') name.placeholder = JSON.stringify(row.orig ?? null);
                 name.addEventListener('input', () => { row.name = name.value; changed(row); });
                 const nameCell = tr.insertCell();
                 nameCell.className = 'ct-name-col';
@@ -90,8 +92,8 @@
                     input.dataset.condition = c.id;
                     if (row.readOnly) {
                         // F matrix: show this condition's column of weights, e.g. "1 0".
-                        const i = Array.isArray(row.orig.ConditionList) ? row.orig.ConditionList.indexOf(c.id) : -1;
-                        const w = row.orig.Weights;
+                        const i = Array.isArray(row.orig?.ConditionList) ? row.orig.ConditionList.indexOf(c.id) : -1;
+                        const w = row.orig?.Weights;
                         if (i >= 0 && Array.isArray(w)) {
                             input.value = w.every(Array.isArray) ? w.map((r) => r[i]).join(' ') : String(w[i] ?? '');
                         }
@@ -109,7 +111,7 @@
                     if (c.extra) td.className = 'ct-extra';
                     td.append(input);
                 });
-                tr.insertCell().textContent = String(row.orig?.Test ?? 't');
+                tr.insertCell().textContent = row.test;
                 const remove = el('button', 'ct-remove btn btn-sm btn-outline-danger', '×');
                 remove.type = 'button';
                 remove.title = 'Remove contrast';
@@ -121,7 +123,8 @@
             const add = el('button', 'ct-add btn btn-sm btn-outline-primary', 'Add contrast');
             add.type = 'button';
             add.addEventListener('click', () => {
-                rows.push({orig: null, name: '', readOnly: false, dirty: true, origWeights: new Map(), cells: new Map()});
+                rows.push({orig: null, name: '', test: 't', readOnly: false, dirty: true,
+                           origWeights: new Map(), cells: new Map()});
                 render();
                 onChange();
             });
@@ -148,7 +151,9 @@
             return rows.map((row) => {
                 if (!row.dirty) return row.orig;
                 const weights = weightsOf(row);
-                return {...(row.orig || {Test: 't'}), Name: row.name,
+                // A Name that is not a string (e.g. 5) stays as it was unless the name field was changed.
+                const name = row.orig && row.name === String(row.orig.Name ?? '') ? row.orig.Name : row.name;
+                return {...(row.orig || {Test: 't'}), Name: name,
                         ConditionList: [...weights.keys()], Weights: [...weights.values()]};
             });
         }
