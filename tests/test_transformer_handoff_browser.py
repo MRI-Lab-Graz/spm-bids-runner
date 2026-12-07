@@ -122,6 +122,41 @@ class TestTransformerHandoff(unittest.TestCase):
         self.assertEqual(saved["Nodes"][0]["Transformations"]["Instructions"][0]["Output"], "cond_out")
         self.assertEqual(self.errors, [])
 
+    def test_new_conditions_are_listed_and_added_to_the_model(self):
+        self.open_analysis_editor()
+        self.go_to_builder()
+        self.add_concatenate("cond_out")
+        with self.page.expect_navigation():
+            self.page.click("#btn-apply-model")
+        self.page.wait_for_function("document.querySelectorAll('#new-conditions input').length === 2", timeout=15000)
+        self.assertNotIn("manually", self.page.inner_text("#model-editor-status"))
+        listed = self.page.inner_text("#new-conditions")
+        self.assertIn("cond_out.a", listed)
+        self.assertIn("cond_out.b", listed)
+        self.assertIn("1 trials", listed)
+        x = "modelEditorDraft.Nodes[0].Model.X"
+
+        # trial_type.a already gives SPM the name "a": refused, nothing written
+        self.page.click("#btn-add-new-conditions")
+        self.assertIn("would get the same name ('a') in SPM", self.page.inner_text("#new-conditions-status"))
+        self.assertIn("Replace", self.page.inner_text("#new-conditions-status"))
+        self.assertEqual(self.page.evaluate(x), ["trial_type.a", "trial_type.b", 1])
+
+        # the user removes the old regressors in the design-matrix panel (the editor keeps HRF.Variables within X), then adds
+        self.page.evaluate(f"{x} = [1]")
+        self.page.click("#btn-add-new-conditions")
+        self.assertEqual(self.page.evaluate(x), ["cond_out.a", "cond_out.b", 1])
+        self.assertEqual(self.page.evaluate("modelEditorDraft.Nodes[0].Model.HRF.Variables"),
+                         ["cond_out.a", "cond_out.b"])
+
+        # unticking does not remove what is there; adding again adds nothing twice
+        self.page.uncheck('#new-conditions input[value="cond_out.a"]')
+        self.page.click("#btn-add-new-conditions")
+        self.assertEqual(self.page.evaluate(x), ["cond_out.a", "cond_out.b", 1])
+        self.assertEqual(self.page.evaluate("modelEditorDraft.Nodes[0].Model.HRF.Variables"),
+                         ["cond_out.a", "cond_out.b"])
+        self.assertEqual(self.errors, [])
+
     def test_a_leftover_wizard_payload_is_not_applied_to_the_analysis_model(self):
         self.open_analysis_editor()
         self.go_to_builder()
