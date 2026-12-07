@@ -1,0 +1,7 @@
+/* contrast_table.js: wide tables scroll sideways; the name column stays in view. */
+.ct-wrap { overflow-x: auto; }
+.ct-table { width: auto; margin-bottom: 0.5rem; }
+.ct-table .ct-name-col { position: sticky; left: 0; z-index: 1; background: #fff; min-width: 12rem; }
+.ct-table .ct-weight { width: 4.5rem; text-align: right; }
+.ct-table th { white-space: nowrap; font-weight: 600; }
+.ct-extra { background: #fff3cd; }
