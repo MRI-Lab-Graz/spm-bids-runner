@@ -18,7 +18,9 @@ const STEPS = ['task', 'recipes', 'nuisance', 'contrasts', 'review'];
         if ((boxes.length && !boxes.some((b) => b.checked)) || (wiz.preview && !wiz.preview.regressors.length)) {
             return 'No regressor left. Keep at least one condition to continue.';
         }
-        if (wiz.buildError) return 'The current choices do not build. See the message above.';
+        // A contrast error (e.g. a comparison whose condition was unticked) is fixed on the Contrasts step, so it
+        // only blocks leaving that step; any other build error blocks every step.
+        if (wiz.buildError && (name === 'contrasts' || !wiz.contrastError)) return 'The current choices do not build. See the message above.';
         if (name === 'recipes' && wiz.recipes.some((r) => !isComplete(r))) return 'Finish or remove the incomplete recipe to continue.';
         if (strict && wiz.edit !== wiz.built) return UPDATING;
         return null;
