@@ -82,7 +82,7 @@
                 const name = el('input', 'ct-name form-control form-control-sm');
                 name.value = row.name;
                 name.disabled = row.readOnly;
-                if (!row.orig || typeof row.orig !== 'object') name.placeholder = JSON.stringify(row.orig ?? null);
+                if (!row.orig || typeof row.orig !== 'object' || Array.isArray(row.orig)) name.placeholder = JSON.stringify(row.orig ?? null);
                 name.addEventListener('input', () => { row.name = name.value; changed(row); });
                 const nameCell = tr.insertCell();
                 nameCell.className = 'ct-name-col';
