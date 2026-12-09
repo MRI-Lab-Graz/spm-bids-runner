@@ -65,9 +65,37 @@ Findings:
 3. The container mount worked (the validator read the dataset through the symlinks).
 4. A warning, not an error: no `SliceTiming`.
 
+5. **The FreeSurfer license IS required, even with `--fs-no-reconall`.** Verified 2026-12-06 with
+   fMRIPrep 25.2.5: the workflow stops while building the coregistration stage ("Stage 5") with
+   `CRITICAL: a valid license file is required for FreeSurfer to run`. It looks in this order:
+   `--fs-license-file`, `$FS_LICENSE`, then fixed paths in the image. So the command needs the license
+   file mounted and `--fs-license-file`; the handout must say where students get it (free, personal
+   registration at FreeSurfer; how the course hands it out is the instructor's call). No surface
+   reconstruction runs, FreeSurfer is only used for tools inside the coregistration.
+6. **The license file must be complete: 4 lines** (email, number, a `*` code, an `FS` code). A copy that
+   lost its 4th line gives the same CRITICAL error as no license, which looks like a mount problem.
+   Students will paste it by hand: have them check `grep -c "" license.txt` (`wc -l` undercounts without a final newline).
+
+**Verified, run end to end on the Mac (2026-12-06, sub-01, both runs):**
+
+```
+docker run --rm --platform linux/amd64 \
+  -v DATA:/data:ro -v OUT:/out -v WORK:/work -v /path/to/license.txt:/license.txt:ro \
+  nipreps/fmriprep:25.2.5 /data /out participant --participant-label 01 \
+  --fs-license-file /license.txt --fs-no-reconall --ignore fieldmaps \
+  --output-spaces MNI152NLin2009cAsym:res-2 -w /work --nprocs 4 --mem-mb 6500
+```
+
+- Validator passes after the `CogAtlasID` fix; the workflow graph (473 nodes) is built within ~5 s of start.
+- **"fMRIPrep finished successfully!" about 64 minutes after start** (19:59 to 21:04), emulated amd64 on an M4,
+  one subject, two runs, no FreeSurfer. Output 1.3 GB.
+- Outputs per run: `desc-preproc_bold` in MNI152NLin2009cAsym res-2, brain mask, `desc-confounds_timeseries.tsv`,
+  boldref, transforms; plus `sub-01.html` report and `logs/CITATION.md`.
+- DATA, OUT and WORK are different folders, and WORK is needed and large; students should not put it inside DATA.
+- Because the full run takes about an hour per subject, "the command starts" (graph built, no CRITICAL)
+  is the live check; they do not need to wait for the end.
+
 Open:
-- Is the license needed with `--fs-no-reconall`? (the run stopped at validation, before this is checked)
-- Does the workflow actually start (log line after the validator) on the Mac, emulated?
 - Which fMRIPrep version does the Ubuntu server use?
 
 ## Step 3: runner on the fMRIPrep output (GUI)  -- open
@@ -75,6 +103,25 @@ Open:
 Planned: readiness check, project for Flanker (task flanker, two runs), model for incongruent vs
 congruent, run on the server's fMRIPrep output. Not started: needs the server's fMRIPrep output
 for sub-01/sub-02.
+
+## GUI walk-through, observations (instructor, 2026-12-07)
+
+- Project dialog: the folder picker had no way to create the empty working directory ("New folder" button added).
+- Wizard, step "Task and conditions": `congruent_incorrect` was ticked instead of `incongruent_correct` (the names
+  differ only by "in"). Student text: tick exactly `congruent_correct` and `incongruent_correct`, then check
+  the Summary box on the right.
+- Wizard, step "Recipes": choose none, just click Next.
+- Wizard, step "Contrasts": the comparison is `incongruent_gt_congruent`, Positive `incongruent_correct`, Negative
+  `congruent_correct`. A name like `con_vs_incon` hides the direction. `congruent_incorrect` was picked by mistake:
+  sub-01 has no such trials, and the wizard accepted it without a warning. Check: Summary shows 2 regressors, 3 contrasts.
+
+- Wizard trap (fixed 2026-12-07): unticking a condition used in a comparison blocked every step. Now the Contrasts
+  step stays reachable; remove or repair the comparison there. Review/save stay blocked until it builds.
+
+**GUI run verified (2026-12-07):** wizard model, smooth + stats for sub-01 finished with exit code 0 in about a
+minute. 9 t-maps (3 contrasts: each run and both runs); `incongruent_gt_congruent` max t = 4.50, voxel-identical to a
+command-line run of the same model. Result to check: `reports/index.html` in the working directory.
+The final summary students should see: "Pipeline completed successfully ... Subjects failed: 0".
 
 ## Open decisions for the instructor
 
