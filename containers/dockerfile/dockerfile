@@ -196,12 +196,16 @@ RUN useradd -m -u 1000 -s /bin/bash neuro && \
 
 # The checkout's git data holds CPP_ROI's full history (every atlas removed above, HCPex as a nested
 # module) and the deleted test data: not shipped. bidspm reads branch/commit for its reports, so an empty
-# repo stands in; the MACS clone pulls from itself so bidspm's start-up `git pull` stays quiet.
+# repo stands in; the MACS clone pulls from itself so bidspm's start-up `git pull` stays quiet. It needs a
+# branch for that: once upstream moves past the commit bidspm pins, the clone starts on a detached HEAD.
 RUN rm -rf /home/neuro/bidspm/.git && find /home/neuro/bidspm -name .git -prune -exec rm -rf {} + && \
     git -C /home/neuro/bidspm init -q && \
     git -C /home/neuro/bidspm -c user.name=spm-bids-runner -c user.email=none@invalid commit -q --allow-empty \
         -m "bidspm ${BIDSPM_TAG} (upstream git history not shipped)" && \
+    git -C /opt/spm/toolbox/MACS checkout -q -B master && \
     git -C /opt/spm/toolbox/MACS remote set-url origin /opt/spm/toolbox/MACS && \
+    git -C /opt/spm/toolbox/MACS config branch.master.remote origin && \
+    git -C /opt/spm/toolbox/MACS config branch.master.merge refs/heads/master && \
     git -C /opt/spm/toolbox/MACS pull -q
 
 # Small fixes to upstream v4.0.0 files are patches (containers/dockerfile/patches, see

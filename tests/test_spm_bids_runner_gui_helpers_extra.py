@@ -261,7 +261,7 @@ class TestResolvePythonExecutable(unittest.TestCase):
 
     def test_venv_python_used_when_present(self):
         with tempfile.TemporaryDirectory() as tmp:
-            venv_python = Path(tmp) / ".venv" / "bin" / "python"
+            venv_python = Path(tmp).resolve() / ".venv" / "bin" / "python"  # macOS /var is a symlink
             venv_python.parent.mkdir(parents=True)
             venv_python.write_text("", encoding="utf-8")
             resolved = self._run_in_dir(tmp)
