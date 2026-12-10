@@ -43,9 +43,14 @@ class TestBidspmGuiHelpers(unittest.TestCase):
             self.assertFalse(wait_for_http_ready("http://localhost:5100", timeout=0.05, interval=0.01))
 
     def test_pid_helpers_parse_and_kill_processes(self):
-        with patch(
+        with patch("sys.platform", "linux"), patch(
             "spm_bids_runner_gui.subprocess.run",
             return_value=SimpleNamespace(stdout="LISTEN 0 128 *:5100 *:* users:((\"python\",pid=1234,fd=5),(\"python\",pid=5678,fd=6))"),
+        ):
+            self.assertEqual(_pids_listening_on_port(5100), [1234, 5678])
+
+        with patch("sys.platform", "darwin"), patch(  # lsof prints one PID per line
+            "spm_bids_runner_gui.subprocess.run", return_value=SimpleNamespace(stdout="5678\n1234\n5678\n"),
         ):
             self.assertEqual(_pids_listening_on_port(5100), [1234, 5678])
 

@@ -371,7 +371,7 @@ class TestWebRoutes(unittest.TestCase):
         self.assertNotIn("gamma.txt", names)
 
     def test_browse_only_dirs_uses_parent_when_starting_from_file(self):
-        root = Path(self.temp_dir.name)
+        root = Path(self.temp_dir.name).resolve()  # macOS /var is a symlink
         folder = root / "data"
         folder.mkdir()
         file_path = folder / "config.json"
