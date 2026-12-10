@@ -40,7 +40,7 @@ class TestWizardPage(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
-        cls.root = Path(cls.tmp.name)
+        cls.root = Path(cls.tmp.name).resolve()  # macOS /var is a symlink
         _, fmriprep = make_trees(cls.root, task="x", events=EVENTS, space="MNI152NLin2009cAsym")
         bids, _ = make_trees(cls.root, task="y", runs=("1", "2"), space="MNI152NLin2009cAsym")  # b has no trial in run 2
         (bids / "sub-01" / "func" / "sub-01_task-y_run-2_events.tsv").write_text("onset\tduration\ttrial_type\n1\t1\ta\n")

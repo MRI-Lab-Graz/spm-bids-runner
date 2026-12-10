@@ -25,7 +25,7 @@ def _octave(code, *dirs):
 @unittest.skipUnless(OCTAVE, "octave not installed")
 class TestReturnAtlasDir(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp())
+        self.tmp = Path(tempfile.mkdtemp()).resolve()  # macOS /var is a symlink
         self.addCleanup(shutil.rmtree, self.tmp)
         self.atlas = self.tmp / "atlas"
         self.stubs = self.tmp / "stubs"
