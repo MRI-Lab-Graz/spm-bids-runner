@@ -12,7 +12,7 @@ Status marks: **done** = run and seen working, **open** = not yet run, **finding
 |---|---|
 | Mac | Apple M4, arm64, Docker Desktop (updated 2026-12-06) |
 | Runner image | `ghcr.io/mri-lab-graz/spm-bids-runner:latest`, arm64 (local build). **Published `:latest` is still amd64 only** until the publish workflow is run |
-| fMRIPrep image | `nipreps/fmriprep:25.2.5`, amd64 only, runs emulated (`--platform linux/amd64`), `--version` takes ~8 s |
+| fMRIPrep image | `nipreps/fmriprep:25.2.8` (was 25.2.5 until 2026-12-10), amd64 only, runs emulated (`--platform linux/amd64`), `--version` takes ~8 s |
 | Runner end-to-end test | **done**: `testdata/run_test.sh`, study 141, smooth + stats, 3441 s, ALL PASSED |
 | Data | `/Volumes/Evo/data/openneuro/flanker`, DataLad clone of the OpenNeuro mirror (origin `OpenNeuroDatasets/ds000102`) |
 | FreeSurfer license | `.venv/license.txt` (instructor's file, not for the repo) |
@@ -58,7 +58,9 @@ Findings:
    workflow. **Instructor removed `CogAtlasID` from `task-flanker_bold.json`** in the local DataLad clone
    (commit 7e94ed9, 2026-12-06), so no `--skip-bids-validation` is needed there. The fix must also be
    not patched for students: they delete the entry themselves (Item 0). The clone's origin is the public
-   OpenNeuro mirror and nothing is pushed. Not yet re-run: other validator errors could still show up.
+   OpenNeuro mirror and nothing is pushed. Re-run 2026-12-10
+   (bids-validator 1.14.10, `--participant-label 01 02 --boilerplate-only`): **no errors left**, only the
+   `SliceTiming` warning; workflow graph (946 nodes) built, exit 0.
 2. **fMRIPrep 25.2.5 is flagged by its developers** ("BOLD-Anat coregistration can be misreported if
    precomputed FreeSurfer reconstruction ..."; 25.2.8 is current). Not about our no-FreeSurfer use, but the
    banner will confuse students. Decide the version the server uses and use the same one here.
@@ -96,7 +98,7 @@ docker run --rm --platform linux/amd64 \
   is the live check; they do not need to wait for the end.
 
 Open:
-- Which fMRIPrep version does the Ubuntu server use?
+- The Ubuntu server must use 25.2.8 too (its current version is not recorded).
 
 ## Step 3: runner on the fMRIPrep output (GUI)  -- open
 
@@ -125,8 +127,9 @@ The final summary students should see: "Pipeline completed successfully ... Subj
 
 ## Open decisions for the instructor
 
-- Re-run the validator on the instructor copy to see whether anything besides `CogAtlasID` blocks (Step 2, finding 1).
 - URL of the MRI-Lab-Graz DataLad repo for Item 0.
-- fMRIPrep version (Step 2, finding 2).
+- fMRIPrep version: **decided 2026-12-10, 25.2.8** (not flagged; 25.2.7 also fixed the BOLD brain mask).
+  **Full sub-01 run with 25.2.8 verified 2026-12-10:** finished successfully, 59 min, 1.3 GB output, same
+  options as Step 2. The commands and results above were recorded with 25.2.5.
 - Publish `v2.2.0-rc1` so students on Apple Silicon get an arm64 runner image.
 - What students do in the GUI vs in the terminal (fMRIPrep has no GUI in this repo).
