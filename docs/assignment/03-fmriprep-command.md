@@ -30,9 +30,9 @@ You only have to **start** it. For sessions 4 and 5 you get the finished data.
    ```
 4. Check that the program is there:
    ```
-   docker run --rm --platform linux/amd64 nipreps/fmriprep:25.2.5 --version
+   docker run --rm --platform linux/amd64 nipreps/fmriprep:25.2.8 --version
    ```
-   It should print `fMRIPrep v25.2.5` (a notice about this version may appear above it; that is fine).
+   It should print `fMRIPrep v25.2.8`.
 
 ## All the building blocks
 
@@ -52,7 +52,7 @@ docker run  [options for Docker]  IMAGE  [arguments for fMRIPrep]
 
 ### The image
 
-`nipreps/fmriprep:25.2.5`
+`nipreps/fmriprep:25.2.8`
 
 ### Arguments for fMRIPrep
 
