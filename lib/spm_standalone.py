@@ -1,4 +1,4 @@
-"""Opt-in model estimation in SPM's compiled standalone (MATLAB Runtime, no MATLAB licence).
+"""Model estimation in SPM's compiled standalone (MATLAB Runtime, no MATLAB licence).
 
 bidspm itself stays on Octave (design and contrasts); only SPM's own ``fmri_est`` runs here.
 The image is supplied by the user (see the README); we never pull or ship one.
@@ -7,7 +7,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from .config import Config, ContainerConfig
 
@@ -18,6 +18,7 @@ _HOW_TO_GET_AN_IMAGE = (
     "docker build -t spm-standalone:26.10.01 --build-arg MATLAB_VERSION=R2026a "
     "--build-arg SPM_RELEASE=26.10 --build-arg SPM_REVISION=01 ."
 )
+DEFAULT_IMAGE = "spm-standalone:26.10.01"  # the tag of the README's build command
 _ENV = {"MCR_INHIBIT_CTF_LOCK": "1", "SPM_HTML_BROWSER": "0", "HOME": "/tmp"}
 
 
@@ -83,3 +84,23 @@ def check_image(container_config: ContainerConfig) -> Tuple[bool, str]:
     else:
         ok = Path(image).is_file()
     return (True, image) if ok else (False, f"SPM standalone image not found: {image}. " + _HOW_TO_GET_AN_IMAGE)
+
+
+def find_image(container_config: ContainerConfig) -> Tuple[Optional[str], str]:
+    """For the default engine: (image to estimate with, description), or (None, why there is none).
+
+    A configured image is never swapped for another one. Without one, a local Docker build of DEFAULT_IMAGE is used,
+    pinned to its id so every subject of the run sees the same image.
+    """
+    try:
+        if container_config.spm_standalone_image:
+            ok, msg = check_image(container_config)
+            return (msg if ok else None), msg
+        if container_config.container_type == "docker":
+            r = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", DEFAULT_IMAGE],
+                               capture_output=True, text=True)
+            if r.returncode == 0:
+                return r.stdout.strip(), f"{DEFAULT_IMAGE} ({r.stdout.strip()})"
+    except OSError:  # no docker program, e.g. a dry run on a machine without it
+        pass
+    return None, "No SPM standalone image found. " + _HOW_TO_GET_AN_IMAGE
