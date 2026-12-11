@@ -13,9 +13,9 @@ from tests.test_core_helpers import _make_config
 
 
 class TestCliFlag(unittest.TestCase):
-    def test_default_octave_and_choices(self):
+    def test_default_auto_and_choices(self):
         with patch("sys.argv", ["spm_bids_runner.py", "--action", "stats"]):
-            self.assertEqual(spm_bids_runner.parse_arguments().estimation_engine, "octave")
+            self.assertEqual(spm_bids_runner.parse_arguments().estimation_engine, "auto")
         with patch("sys.argv", ["spm_bids_runner.py", "--action", "stats", "--estimation-engine", "standalone"]):
             self.assertEqual(spm_bids_runner.parse_arguments().estimation_engine, "standalone")
         with patch("sys.argv", ["spm_bids_runner.py", "--estimation-engine", "matlab"]), self.assertRaises(SystemExit):

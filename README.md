@@ -35,7 +35,7 @@ Built on [bidspm](https://github.com/cpp-lln-lab/bidspm) (CPP Lab), SPM and GNU 
 - `bidspm_overrides/` – locally-patched upstream bidspm files, baked into the Docker
   image at build time (see `bidspm_overrides/README.md` for what's patched and why)
 - `containers/dockerfile/` – the Dockerfile and build scripts for the spm-bids-runner image
-- `lib/spm_standalone.py` – optional estimation in SPM's compiled standalone (see below)
+- `lib/spm_standalone.py` – estimation in SPM's compiled standalone, used by default when its image is there (see below)
 - `scripts/` – helper utilities (environment activation, setup, wrapper scripts); `scripts/check_run_log.py` fails on any unexpected error or warning in a run log
 - `logs/` – auto-generated run logs (e.g., `run_spm_bids_runner.log`, `model_*_timestamp.log`)
 - `tests/` – automated tests for API and feature behavior
@@ -396,7 +396,7 @@ Build a `.sif` from the local Docker image, e.g.
 
 #### Optional: `spm_standalone_image`
 
-Only needed for `--estimation-engine standalone` (next section). A Docker image reference (pin it by digest or image id)
+Used by the estimation engine (next section); optional for the default `auto`. A Docker image reference (pin it by digest or image id)
 or, for Apptainer, the path of a `.sif`:
 
 ```json
@@ -404,17 +404,17 @@ or, for Apptainer, the path of a `.sif`:
   "spm_standalone_image": "sha256:<image id of your SPM standalone build>" }
 ```
 
-## Faster estimation with SPM standalone (optional)
+## Faster estimation with SPM standalone
 
 On long scans nearly all of a subject's time is SPM's model estimation (`spm_spm`), and Octave is much slower than
 MATLAB at it. SPM publishes a compiled **standalone** that runs on the free MATLAB Runtime (no MATLAB licence). With
-`--estimation-engine standalone` bidspm runs per subject: **design** in the Octave image, **estimation** in the SPM
+it, bidspm runs per subject: **design** in the Octave image, **estimation** in the SPM
 standalone image, **contrasts** in the Octave image. Everything else (BMS, ROI features, smoothing, dataset level, reports)
 stays on Octave, because the standalone has only SPM's core toolboxes.
 
 Measured on one 1006-volume subject (study 141): 391 s end to end instead of about 33 minutes. The results match the
 all-Octave run (43 files, r = 1.00000000, max relative difference 3e-8). Four standalone estimations in parallel took
-346-378 s each. The default stays `octave`; nothing changes unless you ask.
+346-378 s each.
 
 **You provide the image.** SPM has no pinned SPM 26 container yet (26.10.01 was released 2026-10-13), so build one from
 SPM's own recipe. The 26.10.01 standalone needs MATLAB Runtime **R2026a**:
@@ -430,9 +430,16 @@ docker inspect --format '{{.Id}}' spm-standalone:26.10.01      # pin this in con
 images (`ghcr.io/spm/spm-docker:docker-matlab-25.01.02`); they work the same way and gave the same numbers, but then the
 design/contrast steps (SPM 26) and the estimation (SPM 25) differ in version. Estimation code is unchanged between them.
 
-Enable it with `--estimation-engine standalone` on the command line, or the "Model estimation engine" select in the GUI.
-If `spm_standalone_image` is empty or the image is missing the run stops before the first subject with instructions;
-it never falls back silently. The image id/digest is logged for reproducibility.
+**Which engine runs** (`--estimation-engine`, or "Model estimation engine" in the GUI):
+
+- `auto` (default): the standalone, with `spm_standalone_image` if you set it, otherwise a local Docker image tagged
+  `spm-standalone:26.10.01` (the build above). With neither, or if the image you set is missing, the run goes on in
+  Octave and the log says so in a `WARNING`. Apptainer has no local tag to find: set the path of your `.sif`.
+- `standalone`: if `spm_standalone_image` is empty or the image is missing the run stops before the first subject with
+  instructions; it never falls back.
+- `octave`: everything stays in the spm-bids-runner image.
+
+The standalone image that is used is logged for reproducibility.
 
 ## Speed notes
 
