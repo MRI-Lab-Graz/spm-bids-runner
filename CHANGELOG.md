@@ -12,7 +12,7 @@
 ### Changed
 - **Renamed** from `bidspm` to `spm-bids-runner` (repository, command, image). Saved projects move to
   `~/.spm-bids-runner` on first start; see the README for upgrading an old checkout.
-- The analysis image is published for amd64 and arm64 (Apple Silicon).
+- The publish workflow can build the analysis image for arm64 (Apple Silicon) as well as amd64; the public `latest` image is still amd64 only.
 - Long silent steps print a "still running" message.
 - **Model estimation uses SPM's compiled standalone by default** when its image is on the machine
   (`docker pull ghcr.io/spm/spm-docker:docker-matlab-26.10.01`), which is much faster on long scans. Without it, the run
