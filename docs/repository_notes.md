@@ -50,7 +50,7 @@ from the plan, with the exact values); interface names/signatures from earlier t
 **report file**; the focused test command. No history of earlier tasks and no pasted file contents: hand over paths.
 
 **A subagent reads**: its brief, this section, and the files its task names. It does **not** read: the whole plan or spec,
-`README.md` (800 lines), `docs/walkthrough.md`, other tasks' briefs or reports, or `git log` beyond its own commits.
+`README.md` (800 lines), other tasks' briefs or reports, or `git log` beyond its own commits.
 
 **A subagent returns** at most 15 lines: status, commit SHAs and subjects, a one-line test summary, concerns, the report path. The
 detail goes into the report file. A reviewer gets the **diff file** (the full diff with context, written once by the controller),

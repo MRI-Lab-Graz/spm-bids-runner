@@ -12,8 +12,6 @@ SPM BIDS Runner enables neuroimaging data analysis using the bidspm framework by
 
 Built on [bidspm](https://github.com/cpp-lln-lab/bidspm) (CPP Lab), SPM and GNU Octave; we patched bidspm and added a runner and a GUI. Formerly named "bidspm" in this repository.
 
-**New here? Follow the [student walkthrough](docs/walkthrough.md)** (install, wizard, readiness check, run, results, with screenshots).
-
 ## Features
 
 - 🐳 **Container Support**: Works with Docker and Apptainer with enhanced security
@@ -51,7 +49,7 @@ Built on [bidspm](https://github.com/cpp-lln-lab/bidspm) (CPP Lab), SPM and GNU 
   (`docker build -f containers/dockerfile/dockerfile -t ghcr.io/mri-lab-graz/spm-bids-runner:latest .`).
 - **The image is called `spm-bids-runner`** (`ghcr.io/mri-lab-graz/spm-bids-runner:latest`), not bidspm: it packages other people's software
   (bidspm, SPM, GNU Octave; credits and licences in `/usr/share/doc/spm-bids-runner/NOTICE` inside the image and in
-  `docs/third-party-licenses.md`). Until it is published on GHCR, build it locally (Installation). The older
+  `docs/third-party-licenses.md`). The older
   SPM12-era image named `bidspm` in the same GHCR organisation does not match this code; do not use it. Projects saved
   with an old image name keep it (nothing is rewritten); the readiness check reports `image_missing` when that image
   is not on the machine.
@@ -137,11 +135,11 @@ container where the actual SPM/Octave analysis runs -- you need both parts. Foll
 ```bash
 git clone https://github.com/MRI-Lab-Graz/spm-bids-runner.git
 cd spm-bids-runner
-# get the image, EITHER pull it from GHCR (amd64 and arm64):
-#   docker pull ghcr.io/mri-lab-graz/spm-bids-runner:latest
-# OR build it from this checkout (SPM 26.10.01 is compiled for Octave during the build;
-# versions are build arguments: --build-arg SPM_TAG=26.10.01 --build-arg BIDSPM_TAG=v4.0.0):
-docker build -f containers/dockerfile/dockerfile -t ghcr.io/mri-lab-graz/spm-bids-runner:latest .
+docker pull ghcr.io/mri-lab-graz/spm-bids-runner:latest            # the analysis image (amd64 and arm64)
+docker pull ghcr.io/spm/spm-docker:docker-matlab-26.10.01         # recommended: much faster model estimation
+# Instead of the first pull you can build the image from this checkout (SPM 26.10.01 is compiled for Octave during
+# the build; versions are build arguments: --build-arg SPM_TAG=26.10.01 --build-arg BIDSPM_TAG=v4.0.0):
+#   docker build -f containers/dockerfile/dockerfile -t ghcr.io/mri-lab-graz/spm-bids-runner:latest .
 ./scripts/setup.sh        # uv builds .venv: its own Python 3.12 (.python-version) + the packages in uv.lock
 ./scripts/start_gui.sh    # or: .venv/bin/python spm_bids_runner.py --help
 ```
@@ -278,7 +276,7 @@ same actions and flag as Run, so a passing check is reused by the next Run when 
 Validator modes: `auto` (default: PRISM if the BIDS root has a `project.json`, otherwise plain BIDS), `prism` (PRISM + BIDS, forced), `bids` (plain BIDS), `skip`. `skip` disables only the dataset validator and
 is shown as a warning; all other checks still run. `prism-validator` is installed by `uv sync`.
 
-The version (2.1.1) comes from `pyproject.toml` and is shown in the GUI footer.
+The version (2.2.0) comes from `pyproject.toml` and is shown in the GUI footer.
 
 ## Analysis page stages
 
@@ -419,24 +417,24 @@ Measured on one 1006-volume subject (study 141): 391 s end to end instead of abo
 all-Octave run (43 files, r = 1.00000000, max relative difference 3e-8). Four standalone estimations in parallel took
 346-378 s each.
 
-**You provide the image.** SPM has no pinned SPM 26 container yet (26.10.01 was released 2026-10-13), so build one from
-SPM's own recipe. The 26.10.01 standalone needs MATLAB Runtime **R2026a**:
+**Get the image.** The SPM developers publish it ([spm/spm-docker](https://github.com/spm/spm-docker); it includes the
+MATLAB Runtime, about 1.8 GB to download and 4.7 GB on disk; using it means accepting MathWorks' runtime licence).
+It gave the same contrast images, voxel for voxel, as our own build on a test subject (2026-12-12):
 
 ```bash
-git clone https://github.com/spm/spm-docker && cd spm-docker/matlab
-docker build -t spm-standalone:26.10.01 \
-  --build-arg MATLAB_VERSION=R2026a --build-arg SPM_RELEASE=26.10 --build-arg SPM_REVISION=01 .
-docker inspect --format '{{.Id}}' spm-standalone:26.10.01      # pin this in container.json
+docker pull ghcr.io/spm/spm-docker:docker-matlab-26.10.01
 ```
 
-(The build downloads the MATLAB Runtime, ~4 GB, and accepts MathWorks' runtime licence.) SPM also publishes SPM 25
-images (`ghcr.io/spm/spm-docker:docker-matlab-25.01.02`); they work the same way and gave the same numbers, but then the
-design/contrast steps (SPM 26) and the estimation (SPM 25) differ in version. Estimation code is unchanged between them.
+That is all: the default engine finds it. To use your own build of SPM's recipe instead, tag it
+`spm-standalone:26.10.01` (it then takes precedence) or set `spm_standalone_image` in your container config.
+For Apptainer: `apptainer build spm.sif docker://ghcr.io/spm/spm-docker:docker-matlab-26.10.01` and set
+`spm_standalone_image` to the path of `spm.sif`.
 
 **Which engine runs** (`--estimation-engine`, or "Model estimation engine" in the GUI):
 
 - `auto` (default): the standalone, with `spm_standalone_image` if you set it, otherwise a local Docker image tagged
-  `spm-standalone:26.10.01` (the build above). With neither, or if the image you set is missing, the run goes on in
+  `spm-standalone:26.10.01` or the official one above. Nothing is pulled by itself. With none of these, or if the image
+  you set is missing, the run goes on in
   Octave and the log says so in a `WARNING`. Apptainer has no local tag to find: set the path of your `.sif`.
 - `standalone`: if `spm_standalone_image` is empty or the image is missing the run stops before the first subject with
   instructions; it never falls back.

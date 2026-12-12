@@ -177,8 +177,8 @@ work/
 bidspm_local/
 spm12_standalone/
 octave_packages/
-debug_stats_141K599V_crom.m
-bidspm_local_smooth_141T271A_crom.m
+debug_stats_*.m
+bidspm_local_smooth_*.m
 
 # Apptainer scratch dirs created by scripts/setup.sh
 .apptainer_tmp/
