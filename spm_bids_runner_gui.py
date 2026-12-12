@@ -33,6 +33,7 @@ import time
 import re
 import tomllib
 import urllib.request
+from urllib.parse import urlsplit
 from pathlib import Path
 from typing import Dict, Any, Optional, List
 from datetime import datetime
@@ -112,6 +113,27 @@ def reject_nul_characters():
         nul_in_body = False
     if nul_in_body or any(has_nul(v) for v in request.args.values()):
         return jsonify({'success': False, 'error': 'Values must not contain NUL characters.'}), 400
+
+app.config['BIND_HOST'] = '127.0.0.1'  # main() sets the --host in use
+_LOCAL_NAMES = ('127.0.0.1', 'localhost', '::1')
+
+
+@app.before_request
+def only_this_apps_pages():
+    """There is no login, so a request is trusted by where it comes from. A foreign Host name means a website pointed
+    its own name at this machine (DNS rebinding); a foreign Origin means another website sent the change."""
+    refused = jsonify({'success': False, 'error': 'Refused: this request does not come from this app. '
+                                                  'Open it as http://127.0.0.1:<port>.'}), 403
+    try:
+        name = urlsplit('//' + request.host).hostname
+        origin = request.headers.get('Origin')
+        sender = None if origin is None else urlsplit(origin).netloc.lower()
+    except ValueError:
+        return refused
+    if app.config['BIND_HOST'] in _LOCAL_NAMES and name not in _LOCAL_NAMES:
+        return refused  # on a network address (--host) people reach it under any name of the machine
+    if sender is not None and request.method not in ('GET', 'HEAD', 'OPTIONS') and sender != request.host.lower():
+        return refused
 
 # Version info: single source is pyproject.toml
 __version__ = tomllib.loads((Path(__file__).parent / "pyproject.toml").read_text())["project"]["version"]
@@ -603,4 +625,5 @@ if __name__ == '__main__':
                 pass
         _threading.Thread(target=_open_browser, daemon=True).start()
 
+    app.config['BIND_HOST'] = args.host
     serve(app, host=args.host, port=port, threads=10)
