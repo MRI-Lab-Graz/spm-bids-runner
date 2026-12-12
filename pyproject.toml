@@ -1,6 +1,6 @@
 [project]
 name = "spm-bids-runner"
-version = "2.1.1"
+version = "2.2.0"
 description = "Run bidspm (SPM/Octave in containers) on BIDS datasets from a CLI or a local web GUI"
 requires-python = ">=3.11"
 dependencies = [

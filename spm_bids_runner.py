@@ -144,7 +144,8 @@ def parse_arguments():
                        dest='estimation_engine',
                        help="Where subject-level model estimation runs: 'auto' (default) uses SPM's compiled standalone "
                             "when its image is available (spm_standalone_image in the container config, or a local "
-                            "spm-standalone:26.10.01) and Octave with a warning otherwise; 'standalone' requires the "
+                            "ghcr.io/spm/spm-docker:docker-matlab-26.10.01, or an own build tagged spm-standalone:26.10.01) "
+                            "and Octave with a warning otherwise; 'standalone' requires the "
                             "image; 'octave' keeps everything in the spm-bids-runner image")
     parser.add_argument('--results', action='store_true', dest='run_results',
                        help='Also run the SPM Results export (thresholded tables/montages) after stats. '

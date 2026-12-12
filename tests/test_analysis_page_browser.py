@@ -136,10 +136,10 @@ class TestAnalysisPageInBrowser(unittest.TestCase):
         shown = page.evaluate("""() => {
             document.getElementById('terminal').textContent = [
                 '>>> Processing task: crom',
-                '\u274c Design step wrote no SPM.mat for subject 141F1171Z, task crom',
+                '\u274c Design step wrote no SPM.mat for subject 999F9999Z, task crom',
                 '\u274c Stats for subject 01, task motor: the container exited 0 but wrote no SPM.mat',
                 'FAILED sub-OLD1 something',
-                '\u274c Design step wrote no SPM.mat for subject 141F1171Z, task crom',
+                '\u274c Design step wrote no SPM.mat for subject 999F9999Z, task crom',
                 'Subjects failed: 3'].join('\\n');
             document.getElementById('run-failure-summary').classList.add('d-none');
             parseFailedSubjects();
@@ -147,7 +147,7 @@ class TestAnalysisPageInBrowser(unittest.TestCase):
             return {visible: !el.classList.contains('d-none'), list: document.getElementById('run-failure-list').textContent};
         }""")
         self.assertTrue(shown["visible"])
-        self.assertEqual(shown["list"], "141F1171Z, 01, sub-OLD1")
+        self.assertEqual(shown["list"], "999F9999Z, 01, sub-OLD1")
 
     def test_transformer_launch_node_inference(self):
         page = self.open_page()

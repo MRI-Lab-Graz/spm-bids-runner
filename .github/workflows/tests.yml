@@ -1,0 +1,19 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      # the same steps as a local checkout: uv's own Python, the locked packages, headless Chromium for the page tests
+      - run: uv sync --frozen --managed-python
+      - run: uv run --frozen playwright install --with-deps chromium
+      - run: uv run --frozen python -m pytest -q tests
