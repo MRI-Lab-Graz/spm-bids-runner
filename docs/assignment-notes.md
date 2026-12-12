@@ -13,7 +13,7 @@ Status marks: **done** = run and seen working, **open** = not yet run, **finding
 | Mac | Apple M4, arm64, Docker Desktop (updated 2026-12-06) |
 | Runner image | `ghcr.io/mri-lab-graz/spm-bids-runner:latest`, arm64 (local build). **Published `:latest` is still amd64 only** until the publish workflow is run |
 | fMRIPrep image | `nipreps/fmriprep:25.2.5`, amd64 only, runs emulated (`--platform linux/amd64`), `--version` takes ~8 s |
-| Runner end-to-end test | **done**: `testdata/run_test.sh`, study 141, smooth + stats, 3441 s, ALL PASSED |
+| Runner end-to-end test | **done**: one-subject script, smooth + stats, 3441 s, ALL PASSED |
 | Data | `/Volumes/Evo/data/openneuro/flanker`, DataLad clone of the OpenNeuro mirror (origin `OpenNeuroDatasets/ds000102`) |
 | FreeSurfer license | `.venv/license.txt` (instructor's file, not for the repo) |
 

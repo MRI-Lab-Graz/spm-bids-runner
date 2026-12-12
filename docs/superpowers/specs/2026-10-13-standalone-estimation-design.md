@@ -8,7 +8,7 @@ On long scans (study 141: 1006 volumes, one run) a subject takes ~1970 s end to 
 ~1900 s (97 %) is SPM's `spm_spm` model estimation running under Octave on one core. bidspm's
 own overhead is ~30 s. We do not want to modify `spm_spm`.
 
-## Evidence (spikes, 2026-10-13, study 141 subject 141A332C)
+## Evidence (spikes, 2026-10-13, one study subject)
 
 | Step | Engine | Time |
 |---|---|---|

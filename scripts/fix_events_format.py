@@ -118,8 +118,8 @@ def find_matching_excel(events_file, excel_dir=None):
     if not search_dir.exists():
         return None
 
-    # Also try the subject code with a leading digit-only prefix stripped (e.g. '141Z682S' → 'Z682S')
-    # so that rating files named like 'Z682S.xlsx' match subject 'sub-141Z682S'.
+    # Also try the subject code with a leading digit-only prefix stripped (e.g. '999X999X' → 'X999X')
+    # so that rating files named like 'X999X.xlsx' match subject 'sub-999X999X'.
     suffix = re.sub(r'^\d+', '', subject)
     base_labels = {subject, f"sub-{subject}", suffix}
     plain_targets = {normalize_label(label) for label in base_labels}
@@ -455,7 +455,7 @@ def find_matching_bold(events_file, bids_func_folder, preferred_task=None):
 
 def generate_bids_events_name(bold_file):
     """Generate the events filename from a bold filename."""
-    # sub-141Z599A_ses-1_task-crom_bold.nii.gz -> sub-141Z599A_ses-1_task-crom_events.tsv
+    # sub-999Z999A_ses-1_task-crom_bold.nii.gz -> sub-999Z999A_ses-1_task-crom_events.tsv
     name = bold_file.name
     # Remove .nii.gz or .nii
     name = re.sub(r'\.nii(\.gz)?$', '', name)

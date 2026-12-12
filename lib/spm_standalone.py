@@ -11,14 +11,12 @@ from typing import List, Optional, Tuple
 
 from .config import Config, ContainerConfig
 
+OFFICIAL_IMAGE = "ghcr.io/spm/spm-docker:docker-matlab-26.10.01"  # published by the SPM developers
+DEFAULT_IMAGES = ("spm-standalone:26.10.01", OFFICIAL_IMAGE)  # an own build of SPM's recipe first
 _HOW_TO_GET_AN_IMAGE = (
-    "Set 'spm_standalone_image' in your container config to an SPM standalone image you built "
-    "(Docker: name@sha256:... or a local tag; Apptainer: path to a .sif). "
-    "Build one from SPM's recipe: git clone https://github.com/spm/spm-docker, then in spm-docker/matlab run "
-    "docker build -t spm-standalone:26.10.01 --build-arg MATLAB_VERSION=R2026a "
-    "--build-arg SPM_RELEASE=26.10 --build-arg SPM_REVISION=01 ."
+    f"Get SPM's official one with: docker pull {OFFICIAL_IMAGE} (Apptainer: apptainer build spm.sif "
+    f"docker://{OFFICIAL_IMAGE}, then set 'spm_standalone_image' in your container config to its path)."
 )
-DEFAULT_IMAGE = "spm-standalone:26.10.01"  # the tag of the README's build command
 _ENV = {"MCR_INHIBIT_CTF_LOCK": "1", "SPM_HTML_BROWSER": "0", "HOME": "/tmp"}
 
 
@@ -89,18 +87,19 @@ def check_image(container_config: ContainerConfig) -> Tuple[bool, str]:
 def find_image(container_config: ContainerConfig) -> Tuple[Optional[str], str]:
     """For the default engine: (image to estimate with, description), or (None, why there is none).
 
-    A configured image is never swapped for another one. Without one, a local Docker build of DEFAULT_IMAGE is used,
-    pinned to its id so every subject of the run sees the same image.
+    A configured image is never swapped for another one. Without one, the first of DEFAULT_IMAGES already on this
+    machine is used (nothing is pulled), pinned to its id so every subject of the run sees the same image.
     """
     try:
         if container_config.spm_standalone_image:
             ok, msg = check_image(container_config)
             return (msg if ok else None), msg
         if container_config.container_type == "docker":
-            r = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", DEFAULT_IMAGE],
-                               capture_output=True, text=True)
-            if r.returncode == 0:
-                return r.stdout.strip(), f"{DEFAULT_IMAGE} ({r.stdout.strip()})"
+            for image in DEFAULT_IMAGES:
+                r = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", image],
+                                   capture_output=True, text=True)
+                if r.returncode == 0:
+                    return r.stdout.strip(), f"{image} ({r.stdout.strip()})"
     except OSError:  # no docker program, e.g. a dry run on a machine without it
         pass
     return None, "No SPM standalone image found. " + _HOW_TO_GET_AN_IMAGE

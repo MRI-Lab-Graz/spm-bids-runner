@@ -81,15 +81,17 @@ from tests.test_core_helpers import _make_config
 
 
 class TestEstimationNote(unittest.TestCase):
-    def test_stats_step_says_silence_is_normal(self):
+    def logged(self, engine):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             model = root / "model.json"
             model.write_text("{}", encoding="utf-8")
-            pipeline = core.Pipeline(core.PipelineOptions(actions=["stats"], force=True, dry_run=True))
+            pipeline = core.Pipeline(core.PipelineOptions(actions=["stats"], force=True, dry_run=True,
+                                                          estimation_engine=engine))
             pipeline.config = _make_config(root)
             pipeline.model_file_path = model
-            pipeline.container_config = ContainerConfig(container_type="docker", docker_image="bidspm/test:latest")
+            pipeline.container_config = ContainerConfig(container_type="docker", docker_image="bidspm/test:latest",
+                                                        spm_standalone_image="spm:test")
             pipeline.setup = lambda: True
             pipeline.get_subjects_to_process = lambda: ["01"]
             logged = []
@@ -97,8 +99,17 @@ class TestEstimationNote(unittest.TestCase):
                     patch("lib.core.validate_space_availability", return_value=True), \
                     patch("lib.core.validate_events_availability", return_value=True), \
                     patch("lib.core.ensure_derivatives_dataset_description"), \
+                    patch("lib.core.check_spm_image", return_value=(True, "spm:test")), \
                     patch("lib.core.cleanup_tmp_directories"):
                 pipeline.run()
-        note = [m for m in logged if "Estimation is slow" in m]
+        return [m for m in logged if "do not restart Docker" in m]
+
+    def test_stats_step_says_silence_is_normal(self):
+        note = self.logged("octave")
         self.assertEqual(len(note), 1)
-        self.assertIn("do not restart Docker", note[0])
+        self.assertIn("Estimation is slow", note[0])
+
+    def test_the_standalone_engine_does_not_announce_half_an_hour(self):
+        note = self.logged("standalone")
+        self.assertEqual(len(note), 1)
+        self.assertNotIn("30 min", note[0])

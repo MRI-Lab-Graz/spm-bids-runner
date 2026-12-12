@@ -48,11 +48,19 @@ class TestResolution(unittest.TestCase):
         self.assertEqual((p.options.estimation_engine, p.container_config.spm_standalone_image),
                          ("standalone", "sha256:feed"))
 
+    def test_spms_official_image_is_used_when_there_is_no_own_build(self):
+        official = "ghcr.io/spm/spm-docker:docker-matlab-26.10.01"
+        p, result, _ = self.resolve(present={official})
+        self.assertEqual((p.options.estimation_engine, p.container_config.spm_standalone_image),
+                         ("standalone", "sha256:feed"))
+        _, _, asked = self.resolve(present={"spm-standalone:26.10.01", official})
+        self.assertNotIn(official, asked)  # an own build of the same release comes first
+
     def test_no_image_falls_back_to_octave_and_says_so(self):
         p, result, _ = self.resolve(present=set())
         self.assertEqual(p.options.estimation_engine, "octave")
         self.assertEqual(result.errors, ["No subjects found to process"])  # nothing about the image
-        self.assertTrue(any("Octave" in w and "docker build" in w for w in result.warnings), result.warnings)
+        self.assertTrue(any("Octave" in w and "docker pull ghcr.io/spm/spm-docker" in w for w in result.warnings), result.warnings)
 
     def test_a_configured_image_that_is_missing_is_not_swapped_for_another(self):
         p, result, _ = self.resolve(present={"spm-standalone:26.10.01"}, image="my/spm:1")
@@ -76,4 +84,4 @@ class TestResolution(unittest.TestCase):
         with patch.object(spm_standalone.subprocess, "run", side_effect=FileNotFoundError("docker")):
             image, why = spm_standalone.find_image(ContainerConfig(container_type="docker", docker_image="x"))
         self.assertIsNone(image)
-        self.assertIn("docker build", why)
+        self.assertIn("docker pull", why)

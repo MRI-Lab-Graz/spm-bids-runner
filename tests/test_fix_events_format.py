@@ -20,11 +20,11 @@ class TestFixEventsFormat(unittest.TestCase):
     def test_find_matching_excel_normalizes_subject_name(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             excel_dir = Path(tmp_dir)
-            workbook = excel_dir / "141_A891C.xlsx"
+            workbook = excel_dir / "999_A999C.xlsx"
             workbook.write_bytes(b"")
 
             match = fix_events_format.find_matching_excel(
-                "sub-141A891C_ses-77_task-MRAUT_run-1_events.tsv",
+                "sub-999A999C_ses-77_task-MRAUT_run-1_events.tsv",
                 excel_dir=excel_dir,
             )
 
@@ -50,12 +50,12 @@ class TestFixEventsFormat(unittest.TestCase):
         )
 
         with tempfile.TemporaryDirectory() as tmp_dir:
-            workbook = Path(tmp_dir) / "141_A891C.xlsx"
+            workbook = Path(tmp_dir) / "999_A999C.xlsx"
             workbook.write_bytes(b"")
 
             with patch.object(fix_events_format.pd, "read_excel", return_value=metadata_df):
                 matcher, workbook_path = fix_events_format.load_item_metadata_for_events(
-                    "sub-141A891C_ses-77_task-MRAUT_run-1_events.tsv",
+                    "sub-999A999C_ses-77_task-MRAUT_run-1_events.tsv",
                     excel_dir=tmp_dir,
                 )
 
