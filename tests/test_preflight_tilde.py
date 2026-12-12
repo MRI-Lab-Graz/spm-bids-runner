@@ -1,6 +1,5 @@
 """`~` in BIDS_DIR / FMRIPREP_DIR / MODELS_FILE: every entry point (job, sync route, CLI, /run gate) agrees."""
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -10,7 +9,7 @@ import pytest
 
 from spm_bids_runner_gui import app
 from lib.preflight import signature
-from tests.preflight_support import make_trees, write_model
+from tests.preflight_support import env_with_image, make_trees, write_model
 from tests.test_preflight_jobs import WAIT, parse
 from webapp import web_preflight_api as api
 
@@ -46,7 +45,7 @@ def test_cli_preflight_accepts_tilde_paths(home):
     path = home / "cfg.json"
     path.write_text(json.dumps(tilde_cfg(home)))
     proc = subprocess.run([sys.executable, "spm_bids_runner.py", "--preflight", "--skip-validator", "-s", str(path)],
-                          cwd=ROOT, capture_output=True, text=True, env={**os.environ, "HOME": str(home)})
+                          cwd=ROOT, capture_output=True, text=True, env=env_with_image(HOME=str(home)))
     assert proc.returncode == 0, proc.stdout
     assert json.loads(proc.stdout)["verdict"] != "blocked"
 

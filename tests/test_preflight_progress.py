@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 
 from lib.preflight import run_preflight
-from tests.preflight_support import make_trees
+from tests.preflight_support import env_with_image, make_trees
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -225,7 +225,7 @@ def test_cli_progress_writes_counters_to_stderr_and_pure_json_to_stdout(tmp_path
     cfg = tmp_path / "cfg.json"
     cfg.write_text(json.dumps({"BIDS_DIR": str(bids), "FMRIPREP_DIR": str(fmriprep), "SPACE": "MNI", "TASKS": ["x"], "MODELS_FILE": ""}))
     proc = subprocess.run([sys.executable, "spm_bids_runner.py", "--preflight", "--skip-validator", "--progress", "-s", str(cfg)],
-                          cwd=ROOT, capture_output=True, text=True)
+                          cwd=ROOT, capture_output=True, text=True, env=env_with_image())
     assert json.loads(proc.stdout)["verdict"] == "warnings"
     assert "sub-01" in proc.stderr and "[1/2]" in proc.stderr and "[2/2]" in proc.stderr
 
@@ -256,7 +256,7 @@ def test_cli_progress_lines_read_well_and_progress_without_preflight_warns(tmp_p
     cfg = tmp_path / "cfg.json"
     cfg.write_text(json.dumps({"BIDS_DIR": str(bids), "FMRIPREP_DIR": str(fmriprep), "SPACE": "MNI", "TASKS": ["x"], "MODELS_FILE": ""}))
     proc = subprocess.run([sys.executable, "spm_bids_runner.py", "--preflight", "--skip-validator", "--progress", "-s", str(cfg)],
-                          cwd=ROOT, capture_output=True, text=True)
+                          cwd=ROOT, capture_output=True, text=True, env=env_with_image())
     assert "done done" not in proc.stderr and "verdict: warnings" in proc.stderr
     assert "checking the folders" in proc.stderr
     proc = subprocess.run([sys.executable, "spm_bids_runner.py", "--progress", "--list-tasks", "-s", str(cfg)],

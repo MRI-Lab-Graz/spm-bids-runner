@@ -1,12 +1,13 @@
 """Shared fixtures for the headless-Chromium page tests (not a test module)."""
 import json
-import os
 import socket
 import subprocess
 import sys
 import time
 import urllib.request
 from pathlib import Path
+
+from tests.preflight_support import env_with_image
 
 try:
     from playwright.sync_api import sync_playwright
@@ -66,7 +67,7 @@ def start_server(tmp: Path):
     base = f"http://127.0.0.1:{port}"
     proc = subprocess.Popen(
         [sys.executable, "spm_bids_runner_gui.py", "--no-browser", "-p", str(port)], cwd=str(REPO_ROOT),
-        env=dict(os.environ, HOME=str(tmp / "home")), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        env=env_with_image(HOME=str(tmp / "home")), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(100):
         try:
             urllib.request.urlopen(base + "/", timeout=1)
