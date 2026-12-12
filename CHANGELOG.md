@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Two runs with different models on the same derivatives folder spoiled each other: estimation also picked up the other
+  run's model files, did that work a second time and could remove contrasts it had already made. If you ran models in
+  parallel with 2.2.0 or earlier, recompute them one at a time.
+
 ## 2.2.0
 
 ### New

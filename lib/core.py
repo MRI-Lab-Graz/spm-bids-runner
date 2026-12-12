@@ -603,6 +603,14 @@ def _normalize_node_label(name: Optional[str]) -> str:
 _FFX_UNNAMED_NODE_LABELS = {'run', 'runlevel'}
 
 
+def _is_node_folder(folder_name: str, node_label: str) -> bool:
+    """Is this first-level output folder the one of the node with this (normalised) name?"""
+    match = re.search(r'_node-([^_]+)$', folder_name)
+    if match:
+        return _normalize_node_label(match.group(1)) == node_label
+    return node_label in _FFX_UNNAMED_NODE_LABELS
+
+
 def check_subject_processed(
     config: Config, subject_label: str, task: str, action: str,
     node_name: Optional[str] = None
@@ -637,19 +645,11 @@ def check_subject_processed(
         for stats_subdir in fwhm_stats_dirs(stats_dir, task, config.SPACE, config.FWHM):
             if not list(stats_subdir.glob("beta_*.nii*")):
                 continue
-            match = re.search(r'_node-([^_]+)$', stats_subdir.name)
-            if match:
-                # No node_name given means the caller isn't disambiguating between
-                # competing models (e.g. the GUI's stats-coverage report checks
-                # "has this subject been processed at all") -- any named node counts.
-                if expected is None or _normalize_node_label(match.group(1)) == expected:
-                    return True
-            else:
-                # No _node- suffix: only matches a model whose node name is
-                # itself one that getFFXdir.m omits the suffix for (or if we
-                # have no expected node name to disambiguate against).
-                if expected is None or expected in _FFX_UNNAMED_NODE_LABELS:
-                    return True
+            # No node_name given means the caller isn't disambiguating between competing
+            # models (e.g. the GUI's stats-coverage report checks "has this subject been
+            # processed at all") -- any folder counts.
+            if expected is None or _is_node_folder(stats_subdir.name, expected):
+                return True
         return False
 
     return False
@@ -1481,7 +1481,7 @@ class Pipeline:
                 ok = self._run_container_action("stats", subject, task)
             # bidspm's launcher is try/catch + exit, so a failed run still exits 0: check for output.
             if ok and not self.options.dry_run \
-                    and not find_new_spm_mats(self.config, subject, task, since=started):
+                    and not self._new_spm_mats(subject, task, since=started):
                 self._log_error(f"Stats for subject {subject}, task {task}: the container exited 0 but "
                                 f"wrote no SPM.mat; see the container log above")
                 ok = False
@@ -1519,6 +1519,21 @@ class Pipeline:
             self.warnings.append(warning)
             self._log(f"WARNING: {warning}")
 
+    def _new_spm_mats(self, subject: str, task: str, since: float) -> List[Path]:
+        """The SPM.mat files this run's design step wrote. Another run on the same derivatives writes its own into
+        sibling folders at the same time; estimating those too would wipe their contrasts."""
+        names = [self.options.node_name]
+        if not self.options.node_name and self.model_file_path:
+            try:
+                model = json.loads(Path(self.model_file_path).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                model = {}
+            names = [n.get("Name") for n in model.get("Nodes", model.get("Steps", []))
+                     if str(n.get("Level", "")).lower() == "run"]
+        labels = [_normalize_node_label(n) for n in names if n]
+        return [m for m in find_new_spm_mats(self.config, subject, task, since=since)
+                if not labels or any(_is_node_folder(m.parent.name, label) for label in labels)]
+
     def _run_stats_standalone(self, subject: str, task: str) -> bool:
         """design (Octave bidspm) -> fmri_est (SPM standalone) -> contrasts (Octave bidspm).
 
@@ -1534,7 +1549,7 @@ class Pipeline:
             self.dry_run_commands.append(' '.join(job_dir_cmd))
             self._log(f"[DRY RUN] Would estimate in SPM standalone: {' '.join(job_dir_cmd[:5])}...")
         else:
-            mats = find_new_spm_mats(self.config, subject, task, since=started)
+            mats = self._new_spm_mats(subject, task, since=started)
             if not mats:
                 self._log_error(f"Design step wrote no SPM.mat for subject {subject}, task {task}")
                 return False
