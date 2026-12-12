@@ -1,7 +1,8 @@
 """Group-level TFCE: is a first-level contrast above zero across subjects?
 
 One-sample, one-sided sign-flip permutation test with threshold-free cluster enhancement and family-wise error control
-(nilearn's permuted_ols). It needs only the subjects' first-level results; contrasts are matched by name.
+(nilearn's permuted_ols). The same permutations also give cluster-size FWE at a voxel p of CLUSTER_FORMING_P. It needs
+only the subjects' first-level results; contrasts are matched by name.
 """
 import json
 import re
@@ -14,6 +15,7 @@ from .report_generator import _ensure_list, _load_spm_struct
 
 MIN_SUBJECTS = 8  # fewer subjects give too few sign flips for a usable p value
 SEED = 0
+CLUSTER_FORMING_P = 0.001  # voxel p that forms the clusters, as in CAT12's double threshold
 
 
 class TfceError(ValueError):
@@ -86,15 +88,17 @@ def run_group_tfce(derivatives, subjects: list, n_perm: int = 1000, log=print) -
             masker = NiftiMasker(mask_img=nib.Nifti1Image(mask.astype(np.uint8), affine), standardize=None).fit()
             y = masker.transform(nib.Nifti1Image(np.nan_to_num(data), affine))
             result = permuted_ols(np.ones((len(subjects), 1)), y, model_intercept=False, n_perm=n_perm, tfce=True,
-                                  two_sided_test=False, masker=masker, n_jobs=-1, random_state=SEED,
-                                  output_type="dict", verbose=0)
+                                  threshold=CLUSTER_FORMING_P, two_sided_test=False, masker=masker, n_jobs=-1,
+                                  random_state=SEED, output_type="dict", verbose=0)
             out = derivatives / "bidspm-stats" / "derivatives" / "tfce" / folder / re.sub(r"[^A-Za-z0-9_-]", "_", name)
             out.mkdir(parents=True, exist_ok=True)
             masker.inverse_transform(result["t"][0]).to_filename(out / "tmap.nii.gz")
             masker.inverse_transform(result["logp_max_tfce"][0]).to_filename(out / "logp_tfce.nii.gz")
+            masker.inverse_transform(result["logp_max_size"][0]).to_filename(out / "logp_cluster.nii.gz")
             nib.save(nib.Nifti1Image(mask.astype(np.uint8), affine), out / "mask.nii.gz")
             (out / "tfce.json").write_text(json.dumps(
-                {"contrast": name, "subjects": subjects, "n_perm": n_perm, "seed": SEED}, indent=2), encoding="utf-8")
+                {"contrast": name, "subjects": subjects, "n_perm": n_perm, "seed": SEED,
+                 "cluster_forming_p": CLUSTER_FORMING_P}, indent=2), encoding="utf-8")
             outputs.append(out)
             log(f"    written: {out}")
     return outputs

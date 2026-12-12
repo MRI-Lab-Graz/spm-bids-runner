@@ -49,6 +49,7 @@ def register_results_routes(app, *, get_project_manager):
     def results_analysis(project_id):
         return with_analysis(project_id, lambda project, folder, a: {
             'tfce': (folder / a / 'tfce.json').is_file(),
+            'cluster_perm': (folder / a / 'logp_cluster.nii.gz').is_file(),
             'contrasts': results_viewer.list_contrasts(folder / a),
             'design': results_viewer.design_matrix(folder / a)})
 
@@ -60,5 +61,6 @@ def register_results_routes(app, *, get_project_manager):
                 folder / a, int(request.args.get('contrast', '')), float(request.args.get('p', '')),
                 int(request.args.get('k', '')),
                 background=results_viewer.find_background(project.config.fmriprep_folder, project.config.space, a),
-                at=[float(v) for v in at] if all(at) else None, correction=request.args.get('correction', 'none'))
+                at=[float(v) for v in at] if all(at) else None, correction=request.args.get('correction', 'none'),
+                cluster_alpha=float(request.args.get('cluster_p') or 0.05))
         return with_analysis(project_id, answer)

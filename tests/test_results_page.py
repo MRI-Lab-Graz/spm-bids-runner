@@ -45,6 +45,12 @@ class TestResultsPage(unittest.TestCase):
         status, data = self.get(f"{api}/map", analysis=REL, contrast=1, p=0.05, k=0, correction="fwe")
         self.assertEqual((status, data["correction"]), (200, "fwe"))
         self.assertGreater(data["t_threshold"], 3)
+        status, data = self.get(f"{api}/map", analysis=REL, contrast=1, p=0.001, k=0, correction="cluster",
+                                cluster_p=0.05)
+        self.assertEqual((status, [c["voxels"] for c in data["clusters"]]), (200, [27]))
+        status, data = self.get(f"{api}/map", analysis=REL, contrast=1, p=0.001, k=0, correction="cluster",
+                                cluster_p=0.5)
+        self.assertEqual((status, len(data["clusters"])), (200, 2))
 
     def test_only_found_analyses_and_sane_numbers_are_accepted(self):
         api = f"/api/results/{self.pid}"
@@ -74,8 +80,20 @@ class TestResultsPage(unittest.TestCase):
             page.select_option("#res-correction", "fwe")
             self.assertEqual(page.input_value("#res-p"), "0.05")
             page.wait_for_function("document.getElementById('res-info').textContent.includes('FWE')")
+            self.assertFalse(page.is_visible("#res-cp"))
+            page.select_option("#res-correction", "cluster")
+            self.assertEqual((page.input_value("#res-p"), page.input_value("#res-cp")), ("0.001", "0.05"))
+            page.wait_for_function("document.getElementById('res-info').textContent.includes('cluster FWE')")
+            self.assertTrue(page.is_visible("#res-p-cluster"))
+            self.assertEqual(page.locator("#res-table tbody tr").count(), 1)
+            self.assertEqual(page.locator("#res-table tbody tr td:visible").count(), 6)
+            page.fill("#res-cp", "0.5")
+            page.press("#res-cp", "Enter")
+            page.wait_for_function("document.querySelectorAll('#res-table tbody tr').length === 2")
             page.select_option("#res-correction", "none")
             self.assertEqual(page.input_value("#res-p"), "0.001")
+            self.assertFalse(page.is_visible("#res-cp"))
+            self.assertFalse(page.is_visible("#res-p-cluster"))
             page.goto(f"{self.base}/analysis/{self.pid}")
             self.assertEqual(page.get_attribute("#btn-view-results", "href"), f"/results/{self.pid}")
             self.assertEqual(errors, [])

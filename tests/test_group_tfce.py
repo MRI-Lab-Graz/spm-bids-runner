@@ -9,6 +9,7 @@ from pathlib import Path
 import nibabel as nib
 import numpy as np
 from scipy.io import savemat
+from scipy.stats import t as tdist
 
 from lib import group_tfce, results_viewer as rv
 
@@ -70,6 +71,46 @@ class TestGroupTfce(unittest.TestCase):
         info = json.loads((self.deriv / OUT / "blob" / "tfce.json").read_text())
         self.assertEqual((info["subjects"], info["n_perm"], info["seed"]), (SUBJECTS, 200, 0))
         self.assertEqual(int(nib.load(self.deriv / OUT / "blob" / "mask.nii.gz").get_fdata().sum()), 11 * 12 * 12)
+
+    def test_cluster_permutation_finds_the_blob_and_nothing_in_noise(self):
+        def significant(name):
+            return nib.load(self.deriv / OUT / name / "logp_cluster.nii.gz").get_fdata() > -np.log10(0.05)
+        self.assertTrue(significant("blob")[3:6, 3:6, 3:6].all())
+        self.assertLess(significant("blob").sum(), 80)
+        self.assertEqual(significant("noise").sum(), 0)
+        info = json.loads((self.deriv / OUT / "blob" / "tfce.json").read_text())
+        self.assertEqual(info["cluster_forming_p"], 0.001)
+
+    def test_viewer_shows_the_cluster_permutation_result(self):
+        out = rv.show(self.deriv / OUT / "blob", 1, p=0.5, k=0, correction="cluster-perm")
+        self.assertEqual((out["correction"], out["n_perm"]), ("cluster-perm", 200))
+        self.assertAlmostEqual(out["t_threshold"], tdist.isf(0.001, 9))  # fixed at run time, not the p sent now
+        top = out["clusters"][0]
+        self.assertLess(top["p_cluster"], 0.05)
+        self.assertIsNone(top["p_fwe"])
+        self.assertGreater(top["t"], out["t_threshold"])
+        self.assertTrue(out["brain"].startswith("data:image/png"))
+
+    def test_cluster_permutation_clusters_are_joined_by_faces_only(self):
+        """nilearn measured its null distribution on 6-connected clusters, so the table must use the same."""
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            data = np.zeros((6, 6, 6), np.float32)
+            data[1, 1, 1] = data[2, 2, 1] = 9.0  # touching by an edge
+            logp = np.where(data > 0, 2.0, 0.0).astype(np.float32)
+            for name, volume in (("tmap", data), ("logp_cluster", logp), ("mask", np.ones((6, 6, 6), np.float32))):
+                nib.save(nib.Nifti1Image(volume, AFFINE), folder / f"{name}.nii.gz")
+            (folder / "tfce.json").write_text(json.dumps(
+                {"contrast": "c", "subjects": SUBJECTS, "n_perm": 100, "cluster_forming_p": 0.001}))
+            out = rv.show(folder, 1, p=0.001, k=0, correction="cluster-perm")
+            self.assertEqual([c["voxels"] for c in out["clusters"]], [1, 1])
+
+    def test_a_tfce_folder_without_cluster_results_says_to_rerun(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "tfce.json").write_text(json.dumps({"contrast": "c", "subjects": SUBJECTS, "n_perm": 100}))
+            with self.assertRaisesRegex(ValueError, "rerun"):
+                rv.show(folder, 1, p=0.001, k=0, correction="cluster-perm")
 
     def test_viewer_shows_the_tfce_result(self):
         analysis = f"{OUT}/blob"
