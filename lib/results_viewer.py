@@ -1,8 +1,9 @@
 """Read-only view of first- and group-level T contrasts: threshold, peak table, brain slices, design matrix.
 
 For exploring and teaching. Voxel p is one-sided, either uncorrected or FWE-corrected as SPM does it (random field
-theory with SPM.xVol, capped by Bonferroni). Clusters are 18-connected with one peak each, so the table is shorter than
-SPM's own Results table, and there are no cluster-level p values.
+theory with SPM.xVol, capped by Bonferroni). Cluster-level FWE (an uncorrected voxel p, then a corrected p per cluster)
+comes from the same theory, or for group TFCE folders from their permutations. Clusters are 18-connected (6-connected
+for permutations, as nilearn measured them) with one peak each, so the table is shorter than SPM's own Results table.
 """
 import base64
 import io
@@ -24,16 +25,32 @@ from .report_generator import _design_matrix_data_uri, _ensure_list, _load_spm_s
 _DRAW = threading.Lock()  # matplotlib is not thread-safe and the web server answers requests in threads
 
 
-def _expected_clusters(t: float, df: float, resels) -> float:
-    """Expected Euler characteristic of a thresholded t field (Worsley 1996), as in SPM's spm_P_RF."""
+def _ec_densities(t: float, df: float) -> tuple:
+    """Euler characteristic densities (0-3 dimensions) of a t field (Worsley 1996), as in SPM's spm_ECdensity."""
     a = 4 * math.log(2)
     tail = (1 + t * t / df) ** (-(df - 1) / 2)
     b = math.exp(gammaln((df + 1) / 2) - gammaln(df / 2))
-    densities = (float(tdist.sf(t, df)),
+    return (float(tdist.sf(t, df)),
                  a ** 0.5 / (2 * math.pi) * tail,
                  a / (2 * math.pi) ** 1.5 * tail * t / (df / 2) ** 0.5 * b,
                  a ** 1.5 / (2 * math.pi) ** 2 * tail * ((df - 1) * t * t / df - 1))
-    return sum(r * rho for r, rho in zip(resels, densities))
+
+
+def _expected_clusters(t: float, df: float, resels) -> float:
+    """Expected Euler characteristic of a thresholded t field in a search volume of ``resels``."""
+    return sum(r * rho for r, rho in zip(resels, _ec_densities(t, df)))
+
+
+def cluster_p(voxels: int, t: float, df: float, resels, fwhm) -> float:
+    """FWE-corrected p of a cluster of ``voxels`` above ``t``: SPM's spm_P_RF with stationary smoothness
+    (SPM's default), ``fwhm`` in voxels."""
+    densities = [max(rho, np.finfo(float).eps) for rho in _ec_densities(t, df)]
+    dims = max(i for i, r in enumerate(resels) if r)
+    expected = sum(r * rho for r, rho in zip(resels, densities))
+    if not dims:
+        return -math.expm1(-expected)
+    beta = (math.exp(gammaln(dims / 2 + 1)) * densities[dims] / densities[0]) ** (2 / dims)
+    return -math.expm1(-expected * math.exp(-beta * (voxels / math.prod(fwhm)) ** (2 / dims)))
 
 
 def fwe_p(t: float, df: float, resels, voxels: float) -> float:
@@ -145,8 +162,8 @@ def _brain_png(background: np.ndarray, overlay: np.ndarray, zooms, voxel, thresh
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
-def _check_inputs(p: float, k: int, at) -> None:
-    if not (math.isfinite(p) and 0 < p < 1):
+def _check_inputs(p: float, k: int, at, cluster_alpha: float) -> None:
+    if not all(math.isfinite(v) and 0 < v < 1 for v in (p, cluster_alpha)):
         raise ValueError("p must be between 0 and 1")
     if k < 0:
         raise ValueError("the cluster size cannot be negative")
@@ -154,9 +171,10 @@ def _check_inputs(p: float, k: int, at) -> None:
         raise ValueError("the position must be numbers")
 
 
-def _clusters(img, data, above, k: int, describe):
-    """18-connected clusters of ``above`` with at least ``k`` voxels, strongest peak first; ``describe(voxel)`` adds p."""
-    labels, n = ndimage.label(above, ndimage.generate_binary_structure(3, 2))
+def _clusters(img, data, above, k: int, describe, connectivity: int = 2):
+    """Clusters of ``above`` (18-connected, or 6 with ``connectivity`` 1) with at least ``k`` voxels, strongest peak
+    first; ``describe(voxel)`` adds p."""
+    labels, n = ndimage.label(above, ndimage.generate_binary_structure(3, connectivity))
     sizes = np.bincount(labels.ravel(), minlength=n + 1)
     keep = [i for i in range(1, n + 1) if sizes[i] >= k]
     clusters = []
@@ -181,43 +199,62 @@ def _picture(img, data, kept, clusters, threshold: float, source, at):
     return brain, [int(round(v)) for v in nib.affines.apply_affine(img.affine, voxel)]
 
 
-def _show_tfce(analysis_dir: Path, info: dict, p: float, k: int, background, at) -> dict:
+def _show_tfce(analysis_dir: Path, info: dict, p: float, k: int, background, at, correction, cluster_alpha) -> dict:
+    """A group permutation folder, thresholded on TFCE FWE p < ``p``, or with ``correction`` cluster-perm on
+    cluster-size FWE p < ``cluster_alpha`` at the cluster-forming p of the run."""
+    by_cluster = correction == "cluster-perm"
+    df = len(info["subjects"]) - 1
+    if by_cluster and "cluster_forming_p" not in info:
+        raise ValueError("this folder has no cluster results; rerun the TFCE group test to get them")
     img = nib.as_closest_canonical(nib.load(analysis_dir / "tmap.nii.gz"))
     data = img.get_fdata()
-    logp = nib.as_closest_canonical(nib.load(analysis_dir / "logp_tfce.nii.gz")).get_fdata()
-    above = logp > -math.log10(p)
-    clusters, kept = _clusters(img, data, above, k, lambda voxel: {"p": None, "p_fwe": float(10 ** -logp[voxel])})
-    lowest = float(data[kept].min()) if kept.any() else 0.0  # TFCE has no single t threshold; colour from the weakest
-    brain, position = _picture(img, data, kept, clusters, max(lowest, 0.0),
-                               background or analysis_dir / "mask.nii.gz", at)
-    return {"name": str(info["contrast"]), "df": len(info["subjects"]) - 1, "correction": "tfce", "t_threshold": None,
-            "n_perm": info["n_perm"], "clusters": clusters, "brain": brain, "at": position,
-            "background": "subject T1" if background else "analysis mask"}
+    name = "logp_cluster.nii.gz" if by_cluster else "logp_tfce.nii.gz"
+    logp = nib.as_closest_canonical(nib.load(analysis_dir / name)).get_fdata()
+    above = logp > -math.log10(cluster_alpha if by_cluster else p)
+
+    def describe(voxel):
+        corrected = float(10 ** -logp[voxel])
+        return {"p": None, "p_fwe": None, "p_cluster": corrected} if by_cluster else {"p": None, "p_fwe": corrected}
+
+    clusters, kept = _clusters(img, data, above, k, describe, connectivity=1 if by_cluster else 2)
+    if by_cluster:
+        threshold = float(tdist.isf(info["cluster_forming_p"], df))
+    else:  # TFCE has no single t threshold; colour from the weakest
+        threshold = max(float(data[kept].min()), 0.0) if kept.any() else 0.0
+    brain, position = _picture(img, data, kept, clusters, threshold, background or analysis_dir / "mask.nii.gz", at)
+    return {"name": str(info["contrast"]), "df": df, "correction": "cluster-perm" if by_cluster else "tfce",
+            "t_threshold": threshold if by_cluster else None, "n_perm": info["n_perm"], "clusters": clusters,
+            "brain": brain, "at": position, "background": "subject T1" if background else "analysis mask"}
 
 
-def show(analysis_dir: Path, index: int, p: float, k: int, background=None, at=None, correction="none") -> dict:
-    """Threshold T contrast ``index`` at voxel p < ``p`` (``correction``: none or fwe) and cluster size >= ``k``;
-    ``at`` (mm) places the slices. A TFCE folder is always thresholded on its TFCE FWE p."""
+def show(analysis_dir: Path, index: int, p: float, k: int, background=None, at=None, correction="none",
+         cluster_alpha: float = 0.05) -> dict:
+    """Threshold T contrast ``index`` at voxel p < ``p`` (``correction``: none, fwe or cluster) and cluster size >= ``k``;
+    ``cluster`` then keeps clusters with FWE p < ``cluster_alpha``. ``at`` (mm) places the slices. A TFCE folder is
+    thresholded on its TFCE FWE p, or with ``cluster-perm`` on its permutation cluster p."""
     analysis_dir = Path(analysis_dir)
     info = _tfce_info(analysis_dir)
     if info:
         if index != 1:
             raise ValueError(f"no contrast number {index}")
-        _check_inputs(p, k, at)
-        return _show_tfce(analysis_dir, info, p, k, background, at)
+        _check_inputs(p, k, at, cluster_alpha)
+        return _show_tfce(analysis_dir, info, p, k, background, at, correction, cluster_alpha)
     spm = _spm(analysis_dir)
     contrasts = _t_contrasts(spm)
     if index not in contrasts:
         raise ValueError(f"no T contrast number {index}")
-    _check_inputs(p, k, at)
-    if correction not in ("none", "fwe"):
-        raise ValueError("correction must be none or fwe")
+    _check_inputs(p, k, at, cluster_alpha)
+    if correction not in ("none", "fwe", "cluster"):
+        raise ValueError("correction must be none, fwe or cluster")
     name, filename = contrasts[index]
     df = float(spm.xX.erdf)
     volume = getattr(spm, "xVol", None)  # smoothness (resel counts) and search volume that SPM estimated
     resels, voxels = ([float(v) for v in volume.R], float(volume.S)) if volume is not None else (None, None)
     if correction == "fwe" and resels is None:
         raise ValueError("this SPM.mat has no smoothness estimate, so FWE correction is not possible")
+    fwhm = getattr(volume, "FWHM", None)
+    if correction == "cluster" and (resels is None or fwhm is None):
+        raise ValueError("this SPM.mat has no smoothness estimate, so cluster correction is not possible")
     threshold = fwe_threshold(p, df, resels, voxels) if correction == "fwe" else float(tdist.isf(p, df))
 
     img = nib.as_closest_canonical(nib.load(analysis_dir / filename))
@@ -227,7 +264,14 @@ def show(analysis_dir: Path, index: int, p: float, k: int, background=None, at=N
         peak = float(data[voxel])
         return {"p": float(tdist.sf(peak, df)), "p_fwe": fwe_p(peak, df, resels, voxels) if resels else None}
 
-    clusters, kept = _clusters(img, data, np.nan_to_num(data) > threshold, k, describe)
+    above = np.nan_to_num(data) > threshold
+    clusters, kept = _clusters(img, data, above, k, describe)
+    if correction == "cluster":
+        for c in clusters:
+            c["p_cluster"] = cluster_p(c["voxels"], threshold, df, resels, [float(v) for v in fwhm])
+        clusters = [c for c in clusters if c["p_cluster"] < cluster_alpha]
+        smallest = min((c["voxels"] for c in clusters), default=data.size + 1)  # p falls with size: keep that and up
+        kept = _clusters(img, data, above, max(k, smallest), describe)[1]
     brain, position = _picture(img, data, kept, clusters, threshold, background or analysis_dir / "mask.nii", at)
     return {"name": name, "df": df, "correction": correction, "t_threshold": threshold, "clusters": clusters,
             "brain": brain, "at": position, "background": "subject T1" if background else "analysis mask"}
