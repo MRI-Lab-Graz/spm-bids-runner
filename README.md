@@ -227,6 +227,9 @@ Before a run, SPM BIDS Runner can check whether the BIDS dataset, the fMRIPrep o
   (`events_missing`, `events_columns`, `events_values`, `events_trial_type`, `condition_missing`, `scan_length` warning)
 - confounds files exist and contain the model's nuisance regressors (`confounds_missing`, `confound_columns`)
 - the model is valid (`model`), and the chosen container tool is installed (`container`, warning)
+- every contrast the dataset node or an edge filter names is made by an earlier level (`contrast_name`): with a wrong name
+  bidspm empties the group results of that name before it fails. The command line does not run this check by itself:
+  use `--preflight` before `--action dataset`
 - the dataset validator (`validator`)
 
 **Multiple runs.** All runs (and sessions) of a subject/task go into ONE subject-level SPM.mat, one SPM session per run
