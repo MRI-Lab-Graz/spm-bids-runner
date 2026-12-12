@@ -398,7 +398,7 @@
                             </select>
                             <label class="form-label x-small fw-bold text-muted text-uppercase mb-0" for="input-spm_standalone_image">SPM standalone image (you provide it)</label>
                             <input type="text" class="form-control form-control-sm container-input" data-key="spm_standalone_image" id="input-spm_standalone_image" placeholder="Docker: name@sha256:...  |  Apptainer: /path/to/spm.sif" value="{{ project.config.spm_standalone_image if project else '' }}">
-                            <div class="text-muted x-small">Not used by "Octave". Left empty, "Automatic" looks for a local spm-standalone:26.10.01. Build recipe: see the README.</div>
+                            <div class="text-muted x-small">Not used by "Octave". Left empty, "Automatic" uses SPM's official 26.10.01 image if you have pulled it: docker pull ghcr.io/spm/spm-docker:docker-matlab-26.10.01</div>
                         </div>
                     </div>
                 </div>

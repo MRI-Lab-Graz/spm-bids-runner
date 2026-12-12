@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it, and also bidspm, SPM and GNU Octave, which do the analysis."
+title: "SPM BIDS Runner"
+version: "2.2.0"
+license: GPL-3.0-only
+repository-code: "https://github.com/MRI-Lab-Graz/spm-bids-runner"
+url: "https://spm-bids-runner.readthedocs.io/"
+authors:
+  - family-names: Koschutnig
+    given-names: Karl
+    affiliation: "University of Graz"
