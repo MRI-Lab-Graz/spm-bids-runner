@@ -135,7 +135,7 @@ container where the actual SPM/Octave analysis runs -- you need both parts. Foll
 ```bash
 git clone https://github.com/MRI-Lab-Graz/spm-bids-runner.git
 cd spm-bids-runner
-docker pull ghcr.io/mri-lab-graz/spm-bids-runner:latest            # the analysis image (amd64 and arm64)
+docker pull ghcr.io/mri-lab-graz/spm-bids-runner:latest            # the analysis image (amd64; no arm64 build under `latest` yet)
 docker pull ghcr.io/spm/spm-docker:docker-matlab-26.10.01         # recommended: much faster model estimation
 # Instead of the first pull you can build the image from this checkout (SPM 26.10.01 is compiled for Octave during
 # the build; versions are build arguments: --build-arg SPM_TAG=26.10.01 --build-arg BIDSPM_TAG=v4.0.0):
@@ -769,7 +769,7 @@ write to `/opt/spm`.)
 
 ## Publishing the image (maintainers)
 
-The image on GHCR is multi-arch (amd64 for the lab server, arm64 for Apple Silicon Macs). It is published by hand:
+The publish workflow builds a multi-arch image (amd64 for the lab server, arm64 for Apple Silicon Macs). It is run by hand:
 GitHub, Actions, "Publish Docker image", Run workflow.
 
 1. **Trial first.** Run it with `version` = `v2.2.0-rc1` (any new version) and `latest` **unticked**. Each architecture is built
