@@ -12,7 +12,7 @@
 
     <form id="res-form" class="card card-body mb-3">
         <div class="row g-2 align-items-end">
-            <div class="col-lg-4"><label class="form-label small mb-0" for="res-analysis">Analysis</label>
+            <div class="col-lg-3"><label class="form-label small mb-0" for="res-analysis">Analysis</label>
                 <select id="res-analysis" class="form-select form-select-sm"></select></div>
             <div class="col-lg-3"><label class="form-label small mb-0" for="res-contrast">Contrast</label>
                 <select id="res-contrast" class="form-select form-select-sm"></select></div>
@@ -20,10 +20,14 @@
                 <select id="res-correction" class="form-select form-select-sm">
                     <option value="none">None (uncorrected)</option>
                     <option value="fwe">FWE (family-wise error)</option>
+                    <option value="cluster">Cluster FWE (CAT12)</option>
                     <option value="tfce" hidden>TFCE (FWE)</option>
+                    <option value="cluster-perm" hidden>Cluster FWE (perm.)</option>
                 </select></div>
             <div class="col-6 col-lg-1"><label class="form-label small mb-0" for="res-p">Voxel p &lt;</label>
                 <input id="res-p" class="form-control form-control-sm" type="number" step="any" min="0" max="1" value="0.001"></div>
+            <div class="col-6 col-lg-1" id="res-cp-box" hidden><label class="form-label small mb-0" for="res-cp">Cluster p &lt;</label>
+                <input id="res-cp" class="form-control form-control-sm" type="number" step="any" min="0" max="1" value="0.05"></div>
             <div class="col-6 col-lg-1"><label class="form-label small mb-0" for="res-k">Min. voxels</label>
                 <input id="res-k" class="form-control form-control-sm" type="number" step="1" min="0" value="10"></div>
             <div class="col-lg-1"><button class="btn btn-primary btn-sm w-100" type="submit">Show</button></div>
@@ -38,11 +42,13 @@
             </div>
             <div class="card card-body mt-3">
                 <table id="res-table" class="table table-sm align-middle mb-1">
-                    <thead><tr><th>Peak x, y, z (mm)</th><th>t</th><th>p (uncorrected)</th><th id="res-p-fwe">p (FWE)</th><th>Cluster size (voxels)</th></tr></thead>
+                    <thead><tr><th>Peak x, y, z (mm)</th><th>t</th><th>p (uncorrected)</th><th id="res-p-fwe">p (FWE)</th><th id="res-p-cluster" hidden>p (cluster FWE)</th><th>Cluster size (voxels)</th></tr></thead>
                     <tbody></tbody>
                 </table>
                 <div class="small text-muted">One peak per cluster. Click a position to move the slices there. "Uncorrected" ignores
-                    that thousands of voxels are tested; "FWE" corrects for it as SPM does (random field theory).</div>
+                    that thousands of voxels are tested; "FWE" corrects for it as SPM does (random field theory).
+                    "Cluster FWE" takes an uncorrected voxel p and keeps the clusters that are too large to be chance:
+                    more liberal, and it says that a cluster is significant, not each voxel in it.</div>
             </div>
         </div>
         <div class="col-xl-5">
@@ -82,10 +88,12 @@ document.addEventListener('DOMContentLoaded', function () {
         button.className = 'btn btn-link btn-sm p-0';
         button.textContent = `${cluster.x}, ${cluster.y}, ${cluster.z}`;
         button.addEventListener('click', () => showMap(cluster));
-        const fwe = cluster.p_fwe === null ? '-' : cluster.p_fwe < 0.001 ? cluster.p_fwe.toExponential(1) : cluster.p_fwe.toFixed(3);
-        [button, cluster.t.toFixed(2), cluster.p === null ? '-' : cluster.p.toExponential(1), fwe, cluster.voxels].forEach((value) => {
+        const corrected = (p) => p == null ? '-' : p < 0.001 ? p.toExponential(1) : p.toFixed(3);
+        [button, cluster.t.toFixed(2), cluster.p === null ? '-' : cluster.p.toExponential(1), corrected(cluster.p_fwe),
+         corrected(cluster.p_cluster), cluster.voxels].forEach((value, column) => {
             const td = document.createElement('td');
             td.append(value);
+            td.hidden = column === 4 && $('res-p-cluster').hidden;
             tr.append(td);
         });
         return tr;
@@ -93,7 +101,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     async function showMap(at) {
         const seq = ++newest;
-        const query = {analysis: $('res-analysis').value, contrast: $('res-contrast').value, p: $('res-p').value, k: $('res-k').value, correction: $('res-correction').value};
+        const query = {analysis: $('res-analysis').value, contrast: $('res-contrast').value, p: $('res-p').value, k: $('res-k').value, correction: $('res-correction').value, cluster_p: $('res-cp').value};
         if (at) Object.assign(query, {x: at.x, y: at.y, z: at.z});
         try {
             const data = await get('map', query);
@@ -101,15 +109,18 @@ document.addEventListener('DOMContentLoaded', function () {
             showError('');
             $('res-brain').src = data.brain;
             $('res-at').textContent = data.at.join(', ');
-            const how = data.correction === 'tfce'
-                ? `TFCE, corrected for all voxels, ${data.n_perm} permutations, ${data.df + 1} subjects`
-                : `t > ${data.t_threshold.toFixed(2)} (df ${Math.round(data.df)}, ${data.correction === 'fwe' ? 'FWE-corrected' : 'uncorrected'})`;
+            const subjects = `${data.n_perm} permutations, ${data.df + 1} subjects`;
+            const above = () => `t > ${data.t_threshold.toFixed(2)} (df ${Math.round(data.df)}, ${data.correction === 'fwe' ? 'FWE-corrected' : 'uncorrected'})`;
+            const how = data.correction === 'tfce' ? `TFCE, corrected for all voxels, ${subjects}`
+                : data.correction === 'cluster' ? `${above()}, then cluster FWE (random field theory)`
+                : data.correction === 'cluster-perm' ? `${above()}, then cluster FWE, ${subjects}`
+                : above();
             $('res-info').textContent = `${how}, background: ${data.background}.`;
             const rows = data.clusters.map(row);
             if (!rows.length) {
                 const tr = document.createElement('tr');
                 const td = document.createElement('td');
-                td.colSpan = 5;
+                td.colSpan = 6;
                 td.textContent = 'Nothing survives this threshold. With one subject that is common after FWE correction.';
                 tr.append(td);
                 rows.push(tr);
@@ -122,17 +133,26 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    // A TFCE folder has one way to threshold and no design matrix.
-    function setMode(tfce) {
+    // The usual levels for a correction (the user can change them afterwards), and the boxes it needs.
+    function setCorrection(correction) {
+        const cluster = correction.startsWith('cluster');
+        $('res-correction').value = correction;
+        $('res-p').value = correction === 'fwe' || correction === 'tfce' ? '0.05' : '0.001';
+        $('res-p').disabled = correction === 'cluster-perm';  // the permutations were run with this value
+        $('res-cp').value = '0.05';
+        $('res-cp-box').hidden = $('res-p-cluster').hidden = !cluster;
+        $('res-k').value = correction === 'none' ? '10' : '0';
+    }
+
+    // A TFCE folder offers its permutation thresholds and has no design matrix.
+    function setMode(data) {
         const select = $('res-correction');
-        if (tfce !== (select.value === 'tfce')) {
-            select.value = tfce ? 'tfce' : 'none';
-            $('res-p').value = tfce ? '0.05' : '0.001';
-            $('res-k').value = tfce ? '0' : '10';
-        }
-        select.disabled = tfce;
-        $('res-design-card').hidden = tfce;
-        $('res-p-fwe').textContent = tfce ? 'p (TFCE)' : 'p (FWE)';
+        const offered = data.tfce ? ['tfce', ...(data.cluster_perm ? ['cluster-perm'] : [])] : ['none', 'fwe', 'cluster'];
+        [...select.options].forEach((o) => { o.hidden = !offered.includes(o.value); });
+        if (!offered.includes(select.value)) setCorrection(offered[0]);
+        select.disabled = offered.length === 1;
+        $('res-design-card').hidden = data.tfce;
+        $('res-p-fwe').textContent = data.tfce ? 'p (TFCE)' : 'p (FWE)';
     }
 
     async function loadAnalysis() {
@@ -141,7 +161,7 @@ document.addEventListener('DOMContentLoaded', function () {
         $('res-design').removeAttribute('src');
         try {
             const data = await get('analysis', {analysis: $('res-analysis').value});
-            setMode(data.tfce);
+            setMode(data);
             if (data.design) $('res-design').src = data.design;
             $('res-contrast').replaceChildren(...data.contrasts.map((c) => new Option(c.name, c.index)));
             // the combined-runs contrasts are listed after the per-run ones; start on one of those
@@ -157,9 +177,7 @@ document.addEventListener('DOMContentLoaded', function () {
     $('res-analysis').addEventListener('change', loadAnalysis);
     $('res-contrast').addEventListener('change', () => showMap());
     $('res-correction').addEventListener('change', () => {
-        const fwe = $('res-correction').value === 'fwe';  // the usual levels; the user can change them afterwards
-        $('res-p').value = fwe ? '0.05' : '0.001';
-        $('res-k').value = fwe ? '0' : '10';
+        setCorrection($('res-correction').value);
         showMap();
     });
     $('res-form').addEventListener('submit', (event) => { event.preventDefault(); showMap(); });

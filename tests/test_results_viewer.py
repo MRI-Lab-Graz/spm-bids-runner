@@ -31,7 +31,8 @@ def make_analysis(derivatives: Path) -> Path:
     con[1] = ("any", "F", {"fname": "spmF_0002.nii"})
     savemat(d / "SPM.mat", {"SPM": {"xX": {"X": np.random.rand(30, 3), "erdf": 100.0,
                                            "name": np.array(["a", "b", "constant"], dtype=object)},
-                                    "xCon": con, "xVol": {"R": np.array([1.0, 5.0, 20.0, 40.0]), "S": 8000.0}}})
+                                    "xCon": con, "xVol": {"R": np.array([1.0, 5.0, 20.0, 40.0]), "S": 8000.0,
+                                             "FWHM": np.array([3.0, 3.0, 3.0])}}})
     return d
 
 
@@ -46,6 +47,19 @@ class TestFweMatchesSpm(unittest.TestCase):
     def test_peak_p(self):
         for t, p in ((4.5, 0.42532785), (7.65, 4.0315452e-08)):
             self.assertAlmostEqual(rv.fwe_p(t, self.DF, self.R, self.S) / p, 1, places=5)
+
+
+class TestClusterFweMatchesSpm(unittest.TestCase):
+    """Reference values from spm_P_RF of the SPM in the container image, stationary smoothness."""
+    def test_cluster_p(self):
+        for voxels, p in ((20, 0.9628393938), (100, 0.03009352923), (400, 6.174843178e-07)):
+            got = rv.cluster_p(voxels, 3.1211522297, 266, TestFweMatchesSpm.R, [3.9, 4.1, 3.8])
+            self.assertAlmostEqual(got / p, 1, places=6, msg=voxels)
+
+    def test_cluster_p_with_few_degrees_of_freedom(self):
+        for voxels, p in ((5, 0.9825817175), (50, 0.01794720368)):
+            got = rv.cluster_p(voxels, 2.5279769826, 20, [1.0, 20.0, 150.0, 300.0], [2.5, 2.5, 2.5])
+            self.assertAlmostEqual(got / p, 1, places=6, msg=voxels)
 
 
 class TestResultsViewer(unittest.TestCase):
@@ -84,6 +98,28 @@ class TestResultsViewer(unittest.TestCase):
         self.assertAlmostEqual(top["p_fwe"], rv.fwe_p(8.0, 100, [1, 5, 20, 40], 8000))
         with self.assertRaises(ValueError):
             rv.show(self.dir, 1, p=0.05, k=0, correction="bonkers")
+
+    def test_cluster_correction_keeps_only_significant_clusters(self):
+        out = rv.show(self.dir, 1, p=0.001, k=0, correction="cluster")
+        self.assertEqual([c["voxels"] for c in out["clusters"]], [27])
+        self.assertAlmostEqual(out["t_threshold"], tdist.isf(0.001, 100))  # the voxel threshold stays uncorrected
+        self.assertAlmostEqual(out["clusters"][0]["p_cluster"],
+                               rv.cluster_p(27, out["t_threshold"], 100, [1, 5, 20, 40], [3, 3, 3]))
+        loose = rv.show(self.dir, 1, p=0.001, k=0, correction="cluster", cluster_alpha=0.5)
+        self.assertEqual([c["voxels"] for c in loose["clusters"]], [27, 2])
+        for bad in (0, 1, float("nan")):
+            with self.assertRaises(ValueError, msg=bad):
+                rv.show(self.dir, 1, p=0.001, k=0, correction="cluster", cluster_alpha=bad)
+
+    def test_cluster_correction_needs_the_smoothness(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = make_analysis(Path(tmp))
+            spm = {"xX": {"X": np.random.rand(30, 3), "erdf": 100.0, "name": np.array(["a"], dtype=object)},
+                   "xCon": {"name": "a", "STAT": "T", "Vspm": {"fname": "spmT_0001.nii"}},
+                   "xVol": {"R": np.array([1.0, 5.0, 20.0, 40.0]), "S": 8000.0}}
+            savemat(folder / "SPM.mat", {"SPM": spm})
+            with self.assertRaisesRegex(ValueError, "smoothness"):
+                rv.show(folder, 1, p=0.001, k=0, correction="cluster")
 
     def test_pictures_are_png_data_uris_even_with_nothing_above_threshold(self):
         for out in (rv.show(self.dir, 1, p=0.001, k=0), rv.show(self.dir, 1, p=1e-30, k=0, at=(0, 0, 0))):
