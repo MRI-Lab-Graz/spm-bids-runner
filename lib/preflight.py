@@ -13,6 +13,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -553,6 +554,48 @@ def check_model(model_file):
     return []
 
 
+def _bare(name):
+    """'trial_type.a' and 'a_ses-1' -> 'a', as bidspm names the contrast."""
+    return re.sub(r"_ses-[^_]+$", "", name.split(".", 1)[-1])
+
+
+def check_contrast_names(model_file):
+    """Names the Dataset node or an edge filter asks for that no earlier level makes. bidspm empties the group folder of
+    such a name before it notices there are no images, so an existing result is lost."""
+    defined, used = set(), []  # used: (name, where)
+    try:  # malformed models are check_model's business
+        model = json.loads(Path(model_file).read_text()) if model_file else {}
+        for node in model.get("Nodes") or []:
+            variables = (node.get("Model") or {}).get("X") or []
+            dummy = node.get("DummyContrasts")
+            listed = (dummy or {}).get("Contrasts") or []
+            if node.get("Level") == "Dataset":
+                if all(not isinstance(x, str) for x in variables):  # else ConditionList holds group levels
+                    listed = listed + [n for c in node.get("Contrasts") or [] for n in c.get("ConditionList") or []]
+                used += [(n, f"the dataset node '{node.get('Name', '')}'") for n in listed]
+                continue
+            defined |= {_bare(c["Name"]) for c in node.get("Contrasts") or []}
+            if dummy and not listed and node.get("Level") == "Run":  # one contrast per modelled variable
+                listed = [x for x in variables if isinstance(x, str)]
+            defined |= {_bare(n) for n in listed}
+        for edge in model.get("Edges") or []:
+            where = f"the edge filter {edge.get('Source', '')} -> {edge.get('Destination', '')}"
+            used += [(n, where) for n in (edge.get("Filter") or {}).get("contrast") or []]
+        unknown = {}  # name -> places
+        for name, where in used:
+            ref = _bare(name)
+            if not any(fnmatch.fnmatchcase(ref, d) or fnmatch.fnmatchcase(d, ref) for d in defined):
+                unknown.setdefault(name, []).append(where)
+    except (OSError, ValueError, AttributeError, TypeError, KeyError, RecursionError):
+        return []
+    known = ", ".join(sorted(defined)) or "none"
+    return [_item("contrast_name", ERROR,
+                  f"contrast '{name}' in {' and '.join(places)} is not made by any earlier level; running the dataset "
+                  "step would empty the group results of that name and then fail",
+                  f"use one of the contrast names the model makes: {known}")
+            for name, places in unknown.items()]
+
+
 def check_container(container_type):
     if container_type in ("docker", "apptainer") and not shutil.which(container_type):
         return [_item("container", WARN, f"{container_type} was not found on this machine",
@@ -813,6 +856,10 @@ def _subject_checks(bids_dir, fmriprep_dir, model_file, tasks, space, subjects, 
         checks.append(_item("no_tasks", ERROR, "no task found in the BIDS dataset",
                             "check the BIDS folder or set the task in the project settings"))
         prog.add(checks)  # no_tasks rides on the next event (model or subjects start)
+    if full and not prog.stop():  # not part of the schema validation: also when that is skipped
+        found = check_contrast_names(model_file)
+        checks += found
+        prog.add(found)
     if full and not skip_model_validation and not prog.stop():
         prog.emit("model", "start", "checking the model")
         found = check_model(model_file)
