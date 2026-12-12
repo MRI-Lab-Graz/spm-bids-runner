@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.1
 
 ### Fixed
 - With standalone estimation, two runs of different models on the same derivatives folder spoiled each other: each also
