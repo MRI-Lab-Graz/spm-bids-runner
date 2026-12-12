@@ -1,5 +1,6 @@
 """Synthetic BIDS + fMRIPrep trees for the preflight tests (not a test module)."""
 import json
+import os
 from pathlib import Path
 
 import nibabel as nib
@@ -45,3 +46,10 @@ def write_model(tmp, x=("trial_type.a", "trial_type.b", 1), transformations=Fals
     path = Path(tmp) / "model.json"
     path.write_text(json.dumps({"Name": "m", "BIDSModelVersion": "1.0.0", "Input": {"task": ["x"]}, "Nodes": [node]}))
     return path
+
+
+def env_with_image(**extra):
+    """Environment for a started runner or GUI in which Docker has the analysis image. conftest's stub does not reach
+    another process, and a machine with Docker but without the image would block every readiness check there."""
+    fake = str(Path(__file__).resolve().parent / "fake_docker")
+    return {**os.environ, "PATH": fake + os.pathsep + os.environ["PATH"], **extra}

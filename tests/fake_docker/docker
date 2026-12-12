@@ -1,0 +1,5 @@
+#!/bin/sh
+# Test stand-in (tests/preflight_support.env_with_image): Docker is installed and has every image asked about by name.
+[ "$1" = "--version" ] && exit 0
+[ "$1 $2" = "image inspect" ] && [ "$3" != "--format" ] && exit 0
+exit 1

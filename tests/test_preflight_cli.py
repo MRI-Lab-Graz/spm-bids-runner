@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 from lib.preflight import run_preflight_from_config
-from tests.preflight_support import make_trees
+from tests.preflight_support import env_with_image, make_trees
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -24,7 +24,8 @@ def test_from_config_matches_run_preflight(tmp_path):
 
 
 def cli(*args):
-    return subprocess.run([sys.executable, "spm_bids_runner.py", *args], cwd=ROOT, capture_output=True, text=True)
+    return subprocess.run([sys.executable, "spm_bids_runner.py", *args], cwd=ROOT, capture_output=True, text=True,
+                          env=env_with_image())
 
 
 def test_cli_preflight_prints_json_and_exits_0_when_not_blocked(tmp_path):
