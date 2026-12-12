@@ -9,7 +9,7 @@ from tests.test_core_helpers import _make_config
 
 def _run(outcomes, dataset_ok=True, actions=("stats", "dataset")):
     calls = []
-    pipeline = core.Pipeline(core.PipelineOptions(actions=list(actions), force=True))
+    pipeline = core.Pipeline(core.PipelineOptions(actions=list(actions), force=True, estimation_engine="octave"))
     pipeline.config = _make_config(Path(tempfile.mkdtemp()))
     pipeline.setup = lambda: True
     pipeline.get_subjects_to_process = lambda: list(outcomes)

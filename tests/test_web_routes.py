@@ -171,6 +171,7 @@ class TestWebRoutes(unittest.TestCase):
         text = self.client.get(f"/analysis/{project.id}").get_data(as_text=True)
         select = re.search(r'<select[^>]*id="estimation_engine"[^>]*>.*?</select>', text, re.S)
         self.assertIsNotNone(select)
+        self.assertIn('<option value="auto" selected>', select.group(0))
         self.assertIn('value="octave"', select.group(0))
         self.assertIn('value="standalone"', select.group(0))
         self.assertIn('data-key="spm_standalone_image"', text)

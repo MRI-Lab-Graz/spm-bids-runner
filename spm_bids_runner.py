@@ -140,11 +140,12 @@ def parse_arguments():
     parser.add_argument('--node-name', '--node_name',
                        dest='node_name',
                        help='Name of the BIDS model node to run')
-    parser.add_argument('--estimation-engine', choices=['octave', 'standalone'], default='octave',
+    parser.add_argument('--estimation-engine', choices=['auto', 'octave', 'standalone'], default='auto',
                        dest='estimation_engine',
-                       help="Where subject-level model estimation runs: 'octave' (default, all in the spm-bids-runner image) "
-                            "or 'standalone' (SPM's compiled standalone from an image you supply via "
-                            "spm_standalone_image in the container config; much faster on long scans)")
+                       help="Where subject-level model estimation runs: 'auto' (default) uses SPM's compiled standalone "
+                            "when its image is available (spm_standalone_image in the container config, or a local "
+                            "spm-standalone:26.10.01) and Octave with a warning otherwise; 'standalone' requires the "
+                            "image; 'octave' keeps everything in the spm-bids-runner image")
     parser.add_argument('--results', action='store_true', dest='run_results',
                        help='Also run the SPM Results export (thresholded tables/montages) after stats. '
                             'Off by default (about a third of the per-subject time on short runs); '

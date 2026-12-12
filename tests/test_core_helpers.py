@@ -325,7 +325,7 @@ class TestCoreHelpers(unittest.TestCase):
 
         def run_with_workers(stats_workers):
             pipeline = core.Pipeline(core.PipelineOptions(
-                actions=["stats"], force=True, stats_workers=stats_workers
+                actions=["stats"], estimation_engine="octave", force=True, stats_workers=stats_workers
             ))
             pipeline.config = config
             pipeline.setup = lambda: True
@@ -360,7 +360,7 @@ class TestCoreHelpers(unittest.TestCase):
 
             def run_with_workers(stats_workers):
                 pipeline = core.Pipeline(core.PipelineOptions(
-                    actions=["stats"], force=True, dry_run=True,
+                    actions=["stats"], estimation_engine="octave", force=True, dry_run=True,
                     stats_workers=stats_workers
                 ))
                 pipeline.config = config

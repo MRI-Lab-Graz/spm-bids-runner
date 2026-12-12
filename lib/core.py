@@ -15,7 +15,7 @@ import subprocess
 import time
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -23,7 +23,7 @@ from typing import Sequence, List, Optional, Dict, Any, Callable, Tuple
 
 from .spm_standalone import (
     build_spm_standalone_command,
-    check_image as check_spm_image,
+    check_image as check_spm_image, find_image as find_spm_image,
     find_new_spm_mats,
     is_estimated,
     write_estimation_job,
@@ -1031,7 +1031,7 @@ class PipelineOptions:
     dry_run: bool = False
     debug: bool = False
     name_by_confounds: bool = False
-    estimation_engine: str = "octave"  # 'standalone': estimate in SPM's compiled standalone (opt-in)
+    estimation_engine: str = "auto"  # 'standalone' if its image is there, else 'octave'; either can be forced
     run_results: bool = False  # SPM Results export is opt-in (slow); always on for 'report'
 
     # Callbacks for progress reporting
@@ -1489,7 +1489,10 @@ class Pipeline:
         return success
 
     def _check_standalone_image(self) -> bool:
-        """Preflight for estimation_engine='standalone': the user-supplied image must exist (no pull, no fallback)."""
+        """Settle the engine before any subject. 'standalone' needs its image (no pull, no fallback)."""
+        if self.options.estimation_engine == "auto":
+            self._choose_engine()
+            return True
         if self.options.estimation_engine != "standalone":
             return True
         ok, msg = check_spm_image(self.container_config)
@@ -1498,6 +1501,21 @@ class Pipeline:
         else:
             self._log(f"SPM standalone image: {msg}")
         return ok
+
+    def _choose_engine(self) -> None:
+        """'auto': SPM standalone when its image is there, otherwise Octave with a warning."""
+        self.options.estimation_engine = "octave"
+        if "stats" not in self.options.actions:
+            return
+        image, msg = find_spm_image(self.container_config)
+        if image:
+            self.options.estimation_engine = "standalone"
+            self.container_config = replace(self.container_config, spm_standalone_image=image)
+            self._log(f"SPM standalone image: {msg}")
+        else:
+            warning = f"Estimating in Octave, which is much slower on long scans. {msg}"
+            self.warnings.append(warning)
+            self._log(f"WARNING: {warning}")
 
     def _run_stats_standalone(self, subject: str, task: str) -> bool:
         """design (Octave bidspm) -> fmri_est (SPM standalone) -> contrasts (Octave bidspm).
