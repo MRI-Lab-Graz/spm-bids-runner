@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.1
+
+### Fixed
+- With standalone estimation, two runs of different models on the same derivatives folder spoiled each other: each also
+  estimated the other's model files, which could remove contrasts that were already made. If you ran models in
+  parallel with 2.2.0 or earlier, recompute them one at a time.
+
 ## 2.2.0
 
 ### New

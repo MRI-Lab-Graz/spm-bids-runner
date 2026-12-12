@@ -1,4 +1,5 @@
 """estimation_engine='standalone': design (Octave) -> estimate (SPM standalone) -> contrasts (Octave)."""
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -88,6 +89,44 @@ class TestStandaloneOrchestration(_Base):
         self.assertIn("--design_only", p.dry_run_commands[0])
         self.assertIn("batch /job/job.m", p.dry_run_commands[1])
         self.assertIn(" contrasts ", p.dry_run_commands[2])
+
+
+class TestOnlyThisModelsFolders(_Base):
+    """A second run on the same derivatives (another model) writes its SPM.mat next to ours at the same time.
+    Estimating that one too does the work twice and wipes the contrasts the other run has already made."""
+
+    def estimated(self, run_nodes, folders):
+        """Folders whose SPM.mat went into the estimation job, when the design step saw all `folders` appear."""
+        p = self.pipeline()
+        p.model_file_path = Path(self.tmp.name) / "model.json"
+        p.model_file_path.write_text(json.dumps({"Nodes": [{"Level": "Run", "Name": n} for n in run_nodes]
+                                                 + [{"Level": "Dataset", "Name": "group"}]}))
+        stem = f"task-motor_space-{p.config.SPACE}_FWHM-{p.config.FWHM}"
+        stats = p.config.DERIVATIVES_DIR / "bidspm-stats" / "sub-01"
+        jobs = []
+
+        def fake_run(cmd, *a, **k):
+            if "--design_only" in cmd:
+                for suffix in folders:
+                    folder = stats / (stem + suffix)
+                    folder.mkdir(parents=True, exist_ok=True)
+                    (folder / "SPM.mat").write_text("x")
+                    (folder / "beta_0001.nii").write_text("x")
+            return True
+
+        with patch("lib.core.build_container_command", side_effect=lambda cc, cfg, args, model, **kw: (list(args), None)), \
+             patch("lib.core.run_command", side_effect=fake_run), \
+             patch("lib.core.write_estimation_job", side_effect=lambda paths, job_dir: jobs.extend(paths)), \
+             patch.object(Pipeline, "_copy_brain_mask"):
+            self.assertTrue(p._process_subject("01", "motor"))
+        return sorted(path.split("/")[-2][len(stem):] for path in jobs)
+
+    def test_another_models_fresh_spm_mat_is_left_alone(self):
+        self.assertEqual(self.estimated(["my_run", "second"], ["_node-myRun", "_node-second", "_node-otherModel", ""]),
+                         ["_node-myRun", "_node-second"])
+
+    def test_a_node_bidspm_leaves_unnamed_takes_only_the_folder_without_a_node(self):
+        self.assertEqual(self.estimated(["run_level"], ["", "_node-otherModel"]), [""])
 
 
 class TestStandalonePreflight(_Base):
