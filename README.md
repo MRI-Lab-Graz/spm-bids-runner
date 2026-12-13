@@ -121,7 +121,7 @@ Which one a run uses: a `--container` file wins; otherwise the `container_type` 
 
 1. Stop a running GUI first (`kill <pid>`; the old process is `bidspm_gui.py`). Otherwise its later saves recreate the old data folder and are not migrated. <!-- guard:allow -->
 2. `git pull`. If git complains that local changes to `scripts/activate_bidspm.sh` would be overwritten, run `git checkout -- scripts/activate_bidspm.sh` and pull again (setup regenerates the activate script). <!-- guard:allow -->
-3. `./scripts/setup.sh --force` (the environment is now `.venv`; a plain run does nothing because of the install lock).
+3. `./scripts/setup.sh --force` (the environment is now `.venv`).
 4. `rm -rf .bidspm` (the old environment, about 0.7 GB, is no longer used). <!-- guard:allow -->
 5. Your saved projects move to `~/.spm-bids-runner` automatically the first time the program starts.
 
@@ -177,10 +177,10 @@ jobs and read files). Forward the port from your own machine instead of exposing
 To activate the environment in your shell: `source ./scripts/activate.sh`.
 
 **Environment already set up but broken?** `scripts/setup.sh` writes an
-`.install.lock` file after a successful run and skips re-running by default —
-so if the `.venv` venv later breaks (e.g. its Python interpreter was a
-symlink into a system Python that got moved/reinstalled), a plain re-run of
-`./scripts/setup.sh` is a silent no-op. Rebuild it with:
+`.install.lock` file after a successful run; after that a plain
+`./scripts/setup.sh` only updates the Python packages (run it after every
+`git pull`). If the `.venv` venv itself is broken (e.g. its Python interpreter
+was a symlink into a system Python that got moved/reinstalled), rebuild it with:
 
 ```bash
 ./scripts/setup.sh --force

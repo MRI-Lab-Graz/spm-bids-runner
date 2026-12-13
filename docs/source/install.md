@@ -67,6 +67,19 @@ docker images ghcr.io/mri-lab-graz/spm-bids-runner
 should list the image. In the GUI, create a project and open the readiness check: it tells you what is still missing (for
 example *Docker is not answering* when Docker Desktop is stopped).
 
+## Update
+
+Stop the GUI, then get the new code, packages and image:
+
+```bash
+git pull
+./scripts/setup.sh
+docker pull ghcr.io/mri-lab-graz/spm-bids-runner:latest
+```
+
+Once a setup has succeeded, `setup.sh` only updates the Python packages and keeps your settings. If you built the image
+yourself, build it again instead of pulling.
+
 ## If setup broke
 
-`./scripts/setup.sh --force` rebuilds the environment (a plain re-run does nothing once a setup has succeeded).
+`./scripts/setup.sh --force` rebuilds the environment from scratch.

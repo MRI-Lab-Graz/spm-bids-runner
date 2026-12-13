@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Group result folders are named after the contrast only, so a second model with the same contrast name silently replaced
+  the first one's group results. The readiness check and the group step now stop when the existing results were computed
+  by a model with another first-level node name, and warn when existing group results will be replaced. Models that share
+  the node name (all wizard-made models do) cannot be told apart and only get the warning.
+- After `git pull`, `./scripts/setup.sh` did nothing, so new packages were never installed. It now updates them.
+
 ## 2.2.1
 
 ### Fixed
