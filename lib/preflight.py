@@ -596,6 +596,91 @@ def check_contrast_names(model_file):
             for name, places in unknown.items()]
 
 
+def _camel(name):
+    """bids-matlab's camel_case: how bidspm writes node and contrast names into folder names."""
+    words = re.findall(r"[a-zA-Z0-9]+", str(name))
+    return "".join(w if i == 0 else w[0].upper() + w[1:] for i, w in enumerate(words))
+
+
+def _run_folder_node(model):
+    """The _node- label of the first-level folders this model writes, "" for none (bidspm getFFXdir.m: its
+    '[ -_]' is a character range, and 'run' / 'run_level' get no label)."""
+    nodes = model.get("Nodes") or []
+    name = next((n.get("Name") for n in nodes if str(n.get("Level", "")).lower() == "run"), None) or ""
+    bare = re.sub(r"[ -_]", "", name)
+    return "" if bare in ("", "run", "runlevel") else _camel(name)
+
+
+def _group_contrasts(model):
+    """Contrast names the Dataset node makes folders for."""
+    nodes = model.get("Nodes") or []
+    datasets = [n for n in nodes if n.get("Level") == "Dataset"]
+    if not datasets:
+        return set()
+    names = set()
+    for node in datasets:
+        names |= set((node.get("DummyContrasts") or {}).get("Contrasts") or [])
+        if all(not isinstance(x, str) for x in (node.get("Model") or {}).get("X") or []):
+            names |= {n for c in node.get("Contrasts") or [] for n in c.get("ConditionList") or []}
+    wanted = {n.get("Name") for n in datasets}
+    for edge in model.get("Edges") or []:
+        if edge.get("Destination") in wanted:
+            names |= set((edge.get("Filter") or {}).get("contrast") or [])
+    names = names or {c["Name"] for n in nodes if n not in datasets for c in n.get("Contrasts") or []}
+    return {_bare(n) for n in names}
+
+
+def _input_nodes(spm_mat):
+    """The _node- labels of the first-level folders a group SPM.mat was computed from; None when it cannot be read."""
+    from scipy.io import loadmat  # lazy: keeps module import light
+    try:
+        spm = loadmat(spm_mat, squeeze_me=True, struct_as_record=False, variable_names=["SPM"])["SPM"]
+        folders = [Path(str(p)).parent.name for p in spm.xY.P.ravel()]
+    except Exception:  # truncated, v7.3 or not a group result: the caller only needs "unknown"
+        return None
+    return {m.group(1) if (m := re.search(r"_node-([a-zA-Z0-9]+)", f)) else "" for f in folders}
+
+
+def check_group_outputs(model_file, derivatives_dir, tasks, space, fwhm):
+    """Group results this run would replace. bidspm names their folders after the contrast only, so another model with
+    the same contrast name takes them over: an error when the inputs prove it was another model, else a warning.
+
+    ponytail: models that share the first-level node name (all wizard models: run_level) cannot be told apart"""
+    from lib.fast_smooth import fwhm_label  # lazy: keeps module import light (scipy)
+    if not model_file or not derivatives_dir or fwhm in (None, ""):
+        return []
+    try:  # malformed models are check_model's business
+        model = json.loads(Path(model_file).read_text())
+        contrasts, mine = _group_contrasts(model), _run_folder_node(model)
+    except (OSError, ValueError, AttributeError, TypeError, KeyError, RecursionError):
+        return []
+    base = Path(derivatives_dir) / "bidspm-stats" / "derivatives" / "bidspm-groupStats"
+    others, replaced = {}, []  # others: contrast -> node label that made it
+    for name in sorted(contrasts):
+        for task in tasks:
+            pattern = (f"sub-*_task-{glob.escape(task)}_space-{glob.escape(space) if space else '*'}_FWHM-{fwhm_label(fwhm)}"
+                       f"_conFWHM-*_node-*_contrast-{_camel(name)}")
+            for spm_mat in base.glob(f"{pattern}/SPM.mat"):
+                made_by = _input_nodes(spm_mat)
+                if made_by and mine not in made_by:
+                    others[name] = ", ".join(sorted(n or "(none)" for n in made_by))
+                elif name not in replaced:
+                    replaced.append(name)
+    out = []
+    if others:
+        listed = ", ".join(f"'{n}' (made by first-level node {node})" for n, node in others.items())
+        out.append(_item("group_results", ERROR,
+                         f"group results in {base} belong to another model and this run would replace them: {listed}; "
+                         f"this model's first-level node is {mine or '(none)'}",
+                         "Rename the contrast in this model, move those group folders away, or use another derivatives folder."))
+    if replaced := [n for n in replaced if n not in others]:
+        out.append(_item("group_results", WARN,
+                         "existing group results will be replaced: " + ", ".join(f"'{n}'" for n in replaced),
+                         "Fine when you re-run the same model. If another model made them, rename the contrast or use another "
+                         "derivatives folder."))
+    return out
+
+
 def check_container(container_type):
     if container_type in ("docker", "apptainer") and not shutil.which(container_type):
         return [_item("container", WARN, f"{container_type} was not found on this machine",
@@ -858,6 +943,8 @@ def _subject_checks(bids_dir, fmriprep_dir, model_file, tasks, space, subjects, 
         prog.add(checks)  # no_tasks rides on the next event (model or subjects start)
     if full and not prog.stop():  # not part of the schema validation: also when that is skipped
         found = check_contrast_names(model_file)
+        if not actions or "dataset" in {str(a).lower() for a in actions}:
+            found += check_group_outputs(model_file, derivatives_dir, tasks, space, fwhm)
         checks += found
         prog.add(found)
     if full and not skip_model_validation and not prog.stop():

@@ -1685,6 +1685,15 @@ class Pipeline:
         if model_path:
             args += ["--model_file", model_path]
 
+        if not self.options.dry_run:  # the command line has no readiness gate
+            from .preflight import check_group_outputs
+            clashes = [i for i in check_group_outputs(self.model_file_path, self.config.DERIVATIVES_DIR, [task],
+                                                      self.config.SPACE, self.config.FWHM) if i["severity"] == "error"]
+            for item in clashes:
+                self._log_error(f"{item['message']}. {item['fix']}")
+            if clashes:
+                return False
+
         cmd, _ = build_container_command(
             self.container_config, self.config, args + self._validation_args(), self.model_file_path,
             extra_env=self._container_env(),
