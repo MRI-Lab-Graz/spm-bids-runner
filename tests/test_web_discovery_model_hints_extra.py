@@ -151,7 +151,7 @@ class TestBuildDefaultModel(unittest.TestCase):
         levels = [node["Level"] for node in model["Nodes"]]
         self.assertEqual(levels, ["Run", "Subject", "Dataset"])
         run_node = model["Nodes"][0]
-        self.assertEqual(run_node["Name"], "run_level")
+        self.assertEqual(run_node["Name"], "default_model")
         self.assertEqual(len(run_node["Contrasts"]), 2)
         # Two-condition contrast weights sum to zero (a proper t-contrast).
         self.assertAlmostEqual(sum(run_node["Contrasts"][0]["Weights"]), 0.0)
@@ -159,7 +159,7 @@ class TestBuildDefaultModel(unittest.TestCase):
     def test_multi_task_names_nodes_per_task(self):
         model = _build_default_model(["motor", "rest"], {})
         run_nodes = [n for n in model["Nodes"] if n["Level"] == "Run"]
-        self.assertEqual({n["Name"] for n in run_nodes}, {"run_level_motor", "run_level_rest"})
+        self.assertEqual({n["Name"] for n in run_nodes}, {"default_model_motor", "default_model_rest"})
 
     def test_task_without_conditions_falls_back_to_condition_a(self):
         model = _build_default_model(["motor"], {})
@@ -185,7 +185,7 @@ def test_default_model_uses_the_verified_second_level_structure():
     assert "DummyContrasts" not in subject and subject["Model"]["X"] == [1]
     assert subject["Contrasts"] == run["Contrasts"]
     assert dataset["DummyContrasts"]["Contrasts"] == ["left", "right"]
-    assert model["Edges"] == [{"Source": "run_level", "Destination": "subject_level"},
+    assert model["Edges"] == [{"Source": "default_model", "Destination": "subject_level"},
                               {"Source": "subject_level", "Destination": "dataset", "Filter": {"contrast": ["left", "right"]}}]
 
 

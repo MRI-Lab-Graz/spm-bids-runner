@@ -395,7 +395,7 @@ async function save(overwrite = false) {
     try {
         const {status, data} = await postJson('/api/wizard/build', requestBody({save_path: $('wiz-save-path').value.trim(), overwrite}));
         if (status === 409 && !overwrite) {
-            if (confirm(`File already exists:\n${$('wiz-save-path').value}\n\nOverwrite?`)) return save(true);
+            if (confirm(`File already exists:\n${$('wiz-save-path').value}\n\nOverwrite?\n\nIf the model changes, tick Force when you run it: subjects already computed would otherwise keep the old results.`)) return save(true);
             return;
         }
         if (status !== 200) return showError(data.error || `HTTP ${status}`);

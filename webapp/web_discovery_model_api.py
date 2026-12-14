@@ -15,7 +15,7 @@ from lib import (
     discover_tasks,
     validate_bids_model,
 )
-from lib.model_wizard import second_level_nodes
+from lib.model_wizard import run_node_name, second_level_nodes
 from lib.safe_paths import UnsafePath, safe_target
 from lib.tsv import QUOTE_WARNING, has_quotes, open_tsv
 
@@ -509,7 +509,7 @@ def _scan_bids_for_model(bids_dir: str) -> dict:
     return {'tasks': tasks, 'trial_types_by_task': trial_types_by_task}
 
 
-def _build_default_model(tasks: list, trial_types_by_task: dict) -> dict:
+def _build_default_model(tasks: list, trial_types_by_task: dict, name: str = 'default_model') -> dict:
     """Build a default BIDS stats model from task and trial-type information."""
     nodes = []
 
@@ -533,7 +533,7 @@ def _build_default_model(tasks: list, trial_types_by_task: dict) -> dict:
                 'Test': 't',
             })
 
-        node_name = f'run_level_{task}' if len(tasks) > 1 else 'run_level'
+        node_name = run_node_name(f'{name}_{task}' if len(tasks) > 1 else name)
         nodes.append({
             'Level': 'Run',
             'Name': node_name,
@@ -751,10 +751,10 @@ def register_discovery_model_routes(app: Flask, resolve_fs_path: PathResolver, a
         try:
             if bids_dir and os.path.isdir(bids_dir):
                 scan = _scan_bids_for_model(bids_dir)
-                model = _build_default_model(scan['tasks'], scan['trial_types_by_task'])
+                model = _build_default_model(scan['tasks'], scan['trial_types_by_task'], Path(path).stem)
                 source = 'bids_scan'
             else:
-                model = _build_default_model([], {})
+                model = _build_default_model([], {}, Path(path).stem)
                 source = 'skeleton'
 
             os.makedirs(os.path.dirname(path) or '.', exist_ok=True)

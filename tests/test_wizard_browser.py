@@ -189,10 +189,12 @@ class TestWizardPage(unittest.TestCase):
                 return route.fulfill(status=409, body=json.dumps({"error": "exists"}), content_type="application/json")
             route.continue_()
         page.route("**/api/wizard/build", handler)
-        page.on("dialog", lambda d: d.accept())
+        asked = []
+        page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
         page.fill("#wiz-save-path", str(self.root / "o409" / "m.json"))
         page.click("#wiz-save")
         page.wait_for_url(f"**/analysis/{self.project_id}")
+        self.assertIn("Force", asked[0])  # replaced model, same folders: finished subjects would keep the old results
         self.assertTrue((self.root / "o409" / "m.json").exists())
 
     def test_custom_nuisance_list(self):

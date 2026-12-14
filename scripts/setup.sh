@@ -40,7 +40,7 @@ while [[ $# -gt 0 ]]; do
             echo "  --platform PLATFORM  Force specific platform (docker/apptainer)"
             echo ""
             echo "Utility Options:"
-            echo "  --force              Force installation even if locked"
+            echo "  --force              Set up from scratch (without it, a second run only updates the packages)"
             echo ""
             echo "General Options:"
             echo "  -h, --help           Show this help message"
@@ -373,9 +373,14 @@ main() {
 
 # Check for lock file
 if [ -f ".install.lock" ] && [ "$FORCE_INSTALL" = false ]; then
-    print_status "🔒 Installation is locked to prevent accidental overwritting."
-    print_status "   The setup has already completed successfully."
-    print_status "   Use --force to override, or remove '.install.lock'."
+    print_status "🔒 Already set up: only updating the Python packages (container settings are kept)."
+    install_uv
+    # --inexact: packages you added yourself stay
+    if ! ./build/uv sync --managed-python --frozen --inexact; then
+        print_error "uv sync failed (Python download or package install)"
+        exit 1
+    fi
+    print_success "Packages are up to date. Use --force to set everything up again."
     exit 0
 fi
 

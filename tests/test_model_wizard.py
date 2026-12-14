@@ -32,7 +32,7 @@ def test_run_node_models_every_condition_plus_intercept():
     node = run_node(build_model(choices(), SCAN))
     assert node["Model"]["X"] == ["trial_type.a", "trial_type.b", "trial_type.item", 1]
     assert node["Model"]["HRF"]["Variables"] == ["trial_type.a", "trial_type.b", "trial_type.item"]
-    assert node["Name"] == "run_level" and node["Model"]["Software"]["SPM"]["SerialCorrelation"] == "FAST"
+    assert node["Name"] == "m" and node["Model"]["Software"]["SPM"]["SerialCorrelation"] == "FAST"
     assert "Transformations" not in node
 
 
@@ -159,7 +159,7 @@ def test_build_model_emits_the_verified_second_level_and_edges():
     run, subject, dataset = model["Nodes"]
     assert "DummyContrasts" not in run and "DummyContrasts" not in subject
     assert subject["Contrasts"] == run["Contrasts"]
-    assert model["Edges"] == second_level_nodes(run["Contrasts"])[1]
+    assert model["Edges"] == second_level_nodes(run["Contrasts"], source=run["Name"])[1]
 
 
 @pytest.mark.parametrize("bad", [
