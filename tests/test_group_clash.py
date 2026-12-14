@@ -10,7 +10,7 @@ from scipy.io import savemat
 
 from lib.config import ContainerConfig
 from lib.core import Pipeline, PipelineOptions
-from lib.preflight import run_preflight
+from lib.preflight import check_group_outputs, run_preflight
 from tests.preflight_support import make_trees
 from tests.test_core_helpers import _make_config
 
@@ -82,6 +82,27 @@ def test_unreadable_group_spm_only_warns(tmp_path):
 def test_without_the_dataset_step_nothing_is_replaced(tmp_path):
     _group_folder(tmp_path / "deriv", "aGtB", "theirs")
     assert _items(tmp_path, actions=["smooth", "stats"]) == []
+
+
+@pytest.mark.parametrize("source", ["edge filter", "first level"])
+def test_group_contrast_names_without_a_dataset_list(tmp_path, source):
+    _group_folder(tmp_path / "deriv", "aGtB", "theirs")
+    model = json.loads(_model(tmp_path / "model.json").read_text())
+    del model["Nodes"][1]["DummyContrasts"]
+    if source == "edge filter":
+        del model["Nodes"][0]["Contrasts"]
+        model["Edges"] = [{"Source": "mine", "Destination": "dataset", "Filter": {"contrast": ["a_gt_b"]}}]
+    (tmp_path / "model.json").write_text(json.dumps(model))
+    (item,) = check_group_outputs(tmp_path / "model.json", tmp_path / "deriv", ["x"], "MNI", 6)
+    assert item["severity"] == "error" and "'a_gt_b'" in item["message"]
+
+
+def test_a_model_without_a_dataset_node_makes_no_group_folders(tmp_path):
+    _group_folder(tmp_path / "deriv", "aGtB", "theirs")
+    model = json.loads(_model(tmp_path / "model.json").read_text())
+    del model["Nodes"][1]
+    (tmp_path / "model.json").write_text(json.dumps(model))
+    assert check_group_outputs(tmp_path / "model.json", tmp_path / "deriv", ["x"], "MNI", 6) == []
 
 
 @pytest.mark.parametrize("made_by,runs", [("theirs", False), ("mine", True)])

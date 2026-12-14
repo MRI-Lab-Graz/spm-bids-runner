@@ -611,22 +611,15 @@ def _run_folder_node(model):
     return "" if bare in ("", "run", "runlevel") else _camel(name)
 
 
-def _group_contrasts(model):
+def _group_contrasts(model_file, model):
     """Contrast names the Dataset node makes folders for."""
     nodes = model.get("Nodes") or []
-    datasets = [n for n in nodes if n.get("Level") == "Dataset"]
+    datasets = {n.get("Name") for n in nodes if n.get("Level") == "Dataset"}
     if not datasets:
         return set()
-    names = set()
-    for node in datasets:
-        names |= set((node.get("DummyContrasts") or {}).get("Contrasts") or [])
-        if all(not isinstance(x, str) for x in (node.get("Model") or {}).get("X") or []):
-            names |= {n for c in node.get("Contrasts") or [] for n in c.get("ConditionList") or []}
-    wanted = {n.get("Name") for n in datasets}
-    for edge in model.get("Edges") or []:
-        if edge.get("Destination") in wanted:
-            names |= set((edge.get("Filter") or {}).get("contrast") or [])
-    names = names or {c["Name"] for n in nodes if n not in datasets for c in n.get("Contrasts") or []}
+    names = _dataset_contrasts(model_file) | {n for e in model.get("Edges") or [] if e.get("Destination") in datasets
+                                              for n in (e.get("Filter") or {}).get("contrast") or []}
+    names = names or {c["Name"] for n in nodes if n.get("Level") != "Dataset" for c in n.get("Contrasts") or []}
     return {_bare(n) for n in names}
 
 
@@ -651,11 +644,11 @@ def check_group_outputs(model_file, derivatives_dir, tasks, space, fwhm):
         return []
     try:  # malformed models are check_model's business
         model = json.loads(Path(model_file).read_text())
-        contrasts, mine = _group_contrasts(model), _run_folder_node(model)
+        contrasts, mine = _group_contrasts(model_file, model), _run_folder_node(model)
     except (OSError, ValueError, AttributeError, TypeError, KeyError, RecursionError):
         return []
     base = Path(derivatives_dir) / "bidspm-stats" / "derivatives" / "bidspm-groupStats"
-    others, replaced = {}, []  # others: contrast -> node label that made it
+    others, replaced = {}, set()  # others: contrast -> node label that made it
     for name in sorted(contrasts):
         for task in tasks:
             pattern = (f"sub-*_task-{glob.escape(task)}_space-{glob.escape(space) if space else '*'}_FWHM-{fwhm_label(fwhm)}"
@@ -664,8 +657,8 @@ def check_group_outputs(model_file, derivatives_dir, tasks, space, fwhm):
                 made_by = _input_nodes(spm_mat)
                 if made_by and mine not in made_by:
                     others[name] = ", ".join(sorted(n or "(none)" for n in made_by))
-                elif name not in replaced:
-                    replaced.append(name)
+                else:
+                    replaced.add(name)
     out = []
     if others:
         listed = ", ".join(f"'{n}' (made by first-level node {node})" for n, node in others.items())
@@ -673,7 +666,7 @@ def check_group_outputs(model_file, derivatives_dir, tasks, space, fwhm):
                          f"group results in {base} belong to another model and this run would replace them: {listed}; "
                          f"this model's first-level node is {mine or '(none)'}",
                          "Rename the contrast in this model, move those group folders away, or use another derivatives folder."))
-    if replaced := [n for n in replaced if n not in others]:
+    if replaced := sorted(replaced - others.keys()):
         out.append(_item("group_results", WARN,
                          "existing group results will be replaced: " + ", ".join(f"'{n}'" for n in replaced),
                          "Fine when you re-run the same model. If another model made them, rename the contrast or use another "
