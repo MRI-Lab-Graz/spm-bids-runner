@@ -645,7 +645,7 @@ def check_group_outputs(model_file, derivatives_dir, tasks, space, fwhm):
     """Group results this run would replace. bidspm names their folders after the contrast only, so another model with
     the same contrast name takes them over: an error when the inputs prove it was another model, else a warning.
 
-    ponytail: models that share the first-level node name (all wizard models: run_level) cannot be told apart"""
+    ponytail: models that share the first-level node name cannot be told apart here (check_shared_folders lists them)"""
     from lib.fast_smooth import fwhm_label  # lazy: keeps module import light (scipy)
     if not model_file or not derivatives_dir or fwhm in (None, ""):
         return []
@@ -679,6 +679,43 @@ def check_group_outputs(model_file, derivatives_dir, tasks, space, fwhm):
                          "Fine when you re-run the same model. If another model made them, rename the contrast or use another "
                          "derivatives folder."))
     return out
+
+
+def check_shared_folders(model_file, derivatives_dir, tasks):
+    """Other models in <derivatives>/models that write into the same subject folders as this one (same first-level node
+    name) but model the data differently. Results already there count as done, whichever model made them."""
+    if not model_file or not derivatives_dir:
+        return []
+    folder, me = Path(derivatives_dir).resolve() / "models", Path(model_file).resolve()
+    if me.parent != folder:  # e.g. the wizard's temporary copy: its neighbours are not models
+        return []
+
+    def first_level(path):
+        model = json.loads(path.read_text())
+        run = next(n for n in model["Nodes"] if str(n.get("Level", "")).lower() == "run")
+        return (_run_folder_node(model), {k: v for k, v in run.items() if k != "Name"},
+                set(_as_list((model.get("Input") or {}).get("task"))))
+
+    unreadable = (OSError, ValueError, AttributeError, TypeError, KeyError, StopIteration, RecursionError)
+    try:
+        node, design, _ = first_level(me)
+    except unreadable:
+        return []
+    shared = []
+    for other in sorted(folder.glob("*.json")):
+        try:
+            other_node, other_design, other_tasks = first_level(other)
+        except unreadable:
+            continue
+        if other_node == node and other_design != design and (not other_tasks or other_tasks & set(tasks)):
+            shared.append(other.name)
+    if not shared:
+        return []
+    return [_item("shared_folders", WARN,
+                  f"{', '.join(shared)} in the models folder use the same subject folders as this model (first-level node "
+                  f"'{node or '(none)'}') but model the data differently. Without Force, subjects already computed count as "
+                  "done and keep the other model's results",
+                  "Give one of them another first-level node name (model wizard: another model name, then save).")]
 
 
 def check_container(container_type):
@@ -943,6 +980,8 @@ def _subject_checks(bids_dir, fmriprep_dir, model_file, tasks, space, subjects, 
         prog.add(checks)  # no_tasks rides on the next event (model or subjects start)
     if full and not prog.stop():  # not part of the schema validation: also when that is skipped
         found = check_contrast_names(model_file)
+        if not actions or "stats" in {str(a).lower() for a in actions}:
+            found += check_shared_folders(model_file, derivatives_dir, tasks)
         if not actions or "dataset" in {str(a).lower() for a in actions}:
             found += check_group_outputs(model_file, derivatives_dir, tasks, space, fwhm)
         checks += found

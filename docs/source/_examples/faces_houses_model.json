@@ -10,7 +10,7 @@
   "Nodes": [
     {
       "Level": "Run",
-      "Name": "run_level",
+      "Name": "faces_houses",
       "GroupBy": [
         "run",
         "subject"
@@ -189,7 +189,7 @@
   ],
   "Edges": [
     {
-      "Source": "run_level",
+      "Source": "faces_houses",
       "Destination": "subject_level"
     },
     {
