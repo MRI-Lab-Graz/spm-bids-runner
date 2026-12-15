@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.2
 
 ### Fixed
 - Group result folders are named after the contrast only, so a second model with the same contrast name silently replaced
